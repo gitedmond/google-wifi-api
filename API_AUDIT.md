@@ -75,23 +75,37 @@ Audit of existing public GitHub repositories documenting the unofficial Google W
 
 ---
 
-## 4. Phase 2 Static APK Reverse Engineering Results (Completed)
+## 4. Phase 2 & v0.4.0 Static APK Reverse Engineering Results (Completed)
 
-Extracted from **Google Home `4.42.29.2`** (`com.google.android.apps.chromecast.app`, SHA-256 `8bde46311915a70ca2bf51c3b664344487b700b5c21efa46542eed0c9f363b9e`, `base.apk` 8 DEX files) using portable **JADX `1.5.7`**. Full field-by-field evidence is saved in [schemas/PHASE2_FINDINGS.md](schemas/PHASE2_FINDINGS.md) and raw scan output in [schemas/extracted_schemas.json](schemas/extracted_schemas.json).
+Extracted from **Google Home `4.42.29.2`** (`com.google.android.apps.chromecast.app`, SHA-256 `8bde46311915a70ca2bf51c3b664344487b700b5c21efa46542eed0c9f363b9e`, `base.apk` 8 DEX files) using portable **JADX `1.5.7`** plus direct DEX bytecode inspection for JADX-overflowed methods. Full field-by-field evidence is saved in [schemas/PHASE2_FINDINGS.md](schemas/PHASE2_FINDINGS.md) and raw scan output in [schemas/extracted_schemas.json](schemas/extracted_schemas.json).
 
-**Key finding:** Modern Google Home (`4.42.29.2`) uses **gRPC (Proto3)** exclusively on `googlehomefoyer-pa.googleapis.com:443` — zero `v2/groups/...` REST write paths appear in the app. All previously unmapped settings are now **fully mapped**:
+**Service coverage:**
+- `google.wirelessaccess.accesspoints.v2.NetworkSettingsService`: **23 / 23 (100%)** RPCs mapped.
+- `google.wirelessaccess.accesspoints.v2.StationsService`: **9 / 9 (100%)** RPCs mapped.
+- Local router `/api/v1/` HTTPS `:8443` / HTTP `:80` API: `status` (verified live `200 OK`) and `wan-configuration` (DHCP / PPPoE / Static) mapped in `gwifi/local.py`.
 
-| Setting | gRPC Service / Method | Exact Proto3 Request Fields |
-|---|---|---|
-| **Custom DNS** | `NetworkSettingsService/UpdateDns` | `#1 group_id`, `#2 DnsConfig` (`#1 enum mode`: `1=AUTO, 2=ISP, 3=CUSTOM`, `#2 repeated ipv4_servers`, `#3 repeated ipv6_servers`) |
-| **Port Forwarding (IPv4 Create)** | `NetworkSettingsService/CreatePortForwarding` | `#1 group_id`, `#2 PortForwarding` (`#1 wan_start`, `#2 wan_end`, `#3 lan_start`, `#4 forward_tcp`, `#5 forward_udp`, `#6 ip_address`) |
-| **Exposed Port (IPv6 Create)** | `NetworkSettingsService/CreateExposedPort` | `#1 group_id`, `#2 ExposedPort` (`#1 station_id`, `#2 ip_version=2`, `#3 start`, `#4 end`, `#5 lan_start`, `#6 tcp`, `#7 udp`) |
-| **Port Forwarding Delete (IPv4/IPv6)** | `NetworkSettingsService/DeleteExposedPort` | `#1 group_id`, `#2 ExposedPort` (`#1 station_id`, `#2 ip_version=1|2`, `#3 start`, `#4 end`, `#5 lan_start`, `#6 tcp`, `#7 udp`) |
-| **Static IP / DHCP Reservation** | `StationsService/UpdateStationStaticIp` | `#1 group_id`, `#2 Reservation` (`#1 station_id`, `#2 ip_address`), `#3 bool remove` |
-| **IPv6 Toggle** | `NetworkSettingsService/UpdateIpv6Config` | `#1 group_id`, `#2 bool enabled` |
-| **UPnP Toggle** | `NetworkSettingsService/UpdateUpnpConfig` | `#1 group_id`, `#2 bool enabled` |
-| **LAN Pool / DHCP** | `NetworkSettingsService/UpdateLanAddresses` | `#1 group_id`, `#2 LanAddresses` (`#1 ip_address`, `#2 netmask`, `#3 dhcp_pool_begin`, `#4 dhcp_pool_end`) |
-| **Primary Wi-Fi / Guest Wi-Fi / WPA3** | `UpdatePrimaryWirelessConfig`, `UpdateGuestWirelessConfig`, `UpdateWpa3` | See `schemas/PHASE2_FINDINGS.md` |
-| **Reboot / Operation Poll** | `UtilityService/RebootGroup`, `OperationsService/GetOperationState` | `#1 group_id` / `#1 operation_id` |
+**Key finding:** Modern Google Home (`4.42.29.2`) uses **gRPC (Proto3)** exclusively on `googlehomefoyer-pa.googleapis.com:443` for cloud settings (zero `v2/groups/...` REST write paths remain in the app), plus local router HTTPS `:8443` `/api/v1/wan-configuration` for WAN mode changes:
 
-*(No legacy APK needed; remaining unmapped items such as per-AP `bridgeMode` were not present as active gRPC methods in `4.42.29.2`.)*
+| Setting | Status | Service / Method or Endpoint | Request Fields |
+|---|---|---|---|
+| **Custom DNS** | Mapped | `NetworkSettingsService/UpdateDns` | `#1 group_id`, `#2 DnsConfig` (`#1 enum mode`: `1=AUTO, 2=ISP, 3=CUSTOM`, `#2 repeated ipv4_servers`, `#3 repeated ipv6_servers`) |
+| **Port Forwarding (IPv4 Create)** | Mapped | `NetworkSettingsService/CreatePortForwarding` | `#1 group_id`, `#2 PortForwarding` (`#1 wan_start`, `#2 wan_end`, `#3 lan_start`, `#4 forward_tcp`, `#5 forward_udp`, `#6 ip_address`) |
+| **Exposed Port (IPv6 Create)** | Mapped | `NetworkSettingsService/CreateExposedPort` | `#1 group_id`, `#2 ExposedPort` (`#1 station_id`, `#2 ip_version=2`, `#3 start`, `#4 end`, `#5 lan_start`, `#6 tcp`, `#7 udp`) |
+| **Port Forwarding Delete (IPv4/IPv6)** | Mapped | `NetworkSettingsService/DeleteExposedPort` | `#1 group_id`, `#2 ExposedPort` (`#1 station_id`, `#2 ip_version=1\|2`, `#3 start`, `#4 end`, `#5 lan_start`, `#6 tcp`, `#7 udp`) |
+| **Static IP / DHCP Reservation** | Mapped | `StationsService/UpdateStationStaticIp` | `#1 group_id`, `#2 Reservation` (`#1 station_id`, `#2 ip_address`), `#3 bool remove` |
+| **Rename Device** | Mapped | `StationsService/UpdateStationName` | `#1 group_id`, `#2 station_id`, `#3 friendly_name` |
+| **IPv6 Toggle** | Mapped | `NetworkSettingsService/UpdateIpv6Config` | `#1 group_id`, `#2 bool enabled` |
+| **UPnP Toggle** | Mapped | `NetworkSettingsService/UpdateUpnpConfig` | `#1 group_id`, `#2 bool enabled` |
+| **LAN Pool / DHCP** | Mapped | `NetworkSettingsService/UpdateLanAddresses` | `#1 group_id`, `#2 LanAddresses` (`#1 ip_address`, `#2 netmask`, `#3 dhcp_pool_begin`, `#4 dhcp_pool_end`) |
+| **Bridge Mode (standalone root AP)** | Mapped | `NetworkSettingsService/UpdateBridgeMode` | `#1 ap_id`, `#2 bool is_bridged` (`true`=Bridge, `false`=NAT; single-router constraint) |
+| **Mesh Speed Test (2-step)** | Mapped (live-verified) | `EnableLocalSpeedTest` + `StartMeshSpeedTest` | `#1 root_ap_id`, then `#1 leaf_ap_id`, `#2 root_ap_id` → `InsightsService/GetMeshSpeedTestResults` |
+| **WAN Speed Test (gRPC)** | Mapped | `NetworkSettingsService/StartWanSpeedTest` | `#1 group_id` |
+| **Clear Prioritized Station (gRPC)** | Mapped | `NetworkSettingsService/DeletePrioritizedStation` | `#1 group_id` |
+| **Update Mesh Network** | Mapped | `NetworkSettingsService/UpdateMeshNetwork` | `#1 group_id` |
+| **WAN Mode (DHCP / PPPoE / Static)** | Mapped | Local `POST https://<ip>:8443/api/v1/wan-configuration` | `Origin`, `X-XSRF-Protection: 1`, `cast-local-authorization-token`; JSON body (`type: dhcp\|pppoe\|static`) |
+| **Local Router Status** | Mapped (live-verified) | Local `GET http://<ip>/api/v1/status` or `https://<ip>:8443/api/v1/status` | Read-only JSON (`dns`, `software`, `system`, `wan`) |
+| **Primary Wi-Fi / Guest Wi-Fi / WPA3 / 160 MHz** | Mapped | `UpdatePrimaryWirelessConfig`, `UpdateGuestWirelessConfig`, `UpdateWpa3`, `UpdateSpectrumConfig` | See `schemas/PHASE2_FINDINGS.md` |
+| **Reboot / Operation Poll** | Mapped | `UtilityService/RebootGroup`, `OperationsService/GetOperationState` | `#1 group_id` / `#1 operation_id` |
+| **Preferred Activities (QoS), Wi-Fi Labs, Notifications, Software Channel, AFC** | Documented boundary | `google.internal.home.foyer.v1.UsersService/{Get,Set}UserPreferences` | Structure-level dynamic preference engine (`bcla` `82`/`99`/`84`/`85`/`142`; `bckz` `919`/`920`/`921`) |
+| **Matter / Nest Wifi Pro traits** | Generic runner | `MeshInteractionService/SendCommands` (`homegraph` scope) | Exposed via `gwifi mesh-command` (`WiFiMeshStatus` cluster `1611070600`) |
+| **OOBE / Factory Reset** | Intentionally omitted | `OobeService`, `DeleteGroup`, `DeleteAccessPoint` | Excluded from CLI writes for safety |

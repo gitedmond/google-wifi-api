@@ -19,7 +19,7 @@ from .auth import (
     load_config,
     save_config,
 )
-from . import settings
+from . import local, settings
 from .client import GoogleWifiClient, redact_sensitive
 
 
@@ -191,6 +191,11 @@ def cmd_metrics(args: argparse.Namespace) -> int:
 
 
 def cmd_speedtest(args: argparse.Namespace) -> int:
+    if getattr(args, "grpc", False):
+        client, cfg = _build_client(args, dry_run=args.dry_run)
+        gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+        _print_json(settings.start_wan_speedtest_grpc(client, gid, wait=args.wait))
+        return 0
     client, cfg = _build_client(args)
     gid = _resolve_group_id(args, cfg, client)
     _print_json(client.run_wan_speedtest(gid))
@@ -198,6 +203,44 @@ def cmd_speedtest(args: argparse.Namespace) -> int:
 
 
 def cmd_meshtest(args: argparse.Namespace) -> int:
+    if getattr(args, "grpc", False):
+        client, cfg = _build_client(args, dry_run=args.dry_run)
+        gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+        if args.dry_run:
+            root_ap_id = args.root_ap or "<root_ap_id>"
+            leaf_ap_ids = [args.ap] if args.ap else ["<leaf_ap_id>"]
+        else:
+            root_ap_id = args.root_ap
+            leaf_ap_ids = [args.ap] if args.ap else []
+            if not root_ap_id or not leaf_ap_ids:
+                groups = client.get_groups().get("groups", [])
+                target = next((g for g in groups if g.get("id") == gid), None)
+                if not target:
+                    raise GoogleWifiError(f"Group {gid} not found.")
+                aps = target.get("accessPoints", [])
+                if not root_ap_id:
+                    root = next(
+                        (a for a in aps if (a.get("accessPointProperties") or {}).get("isGroupRoot")),
+                        aps[0] if aps else None,
+                    )
+                    if not root:
+                        raise GoogleWifiError("No root access point found for mesh test.")
+                    root_ap_id = str(root["id"])
+                if not leaf_ap_ids:
+                    leaf_ap_ids = [
+                        str(a["id"])
+                        for a in aps
+                        if not (a.get("accessPointProperties") or {}).get("isGroupRoot")
+                    ]
+                    if not leaf_ap_ids:
+                        raise GoogleWifiError("No leaf access points found for mesh test.")
+        _print_json(
+            settings.run_mesh_speedtest_grpc(
+                client, gid, root_ap_id, leaf_ap_ids, wait=args.wait
+            )
+        )
+        return 0
+
     client, cfg = _build_client(args)
     gid = _resolve_group_id(args, cfg, client)
     ap_id = args.ap
@@ -245,6 +288,9 @@ def cmd_prioritize(args: argparse.Namespace) -> int:
     client, cfg = _build_client(args, dry_run=args.dry_run)
     gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
     if args.clear:
+        if getattr(args, "grpc", False):
+            _print_json(settings.delete_prioritized_station_grpc(client, gid, wait=args.wait))
+            return 0
         _print_json(client.clear_prioritization(gid))
         return 0
     if not args.station_id:
@@ -655,6 +701,109 @@ def cmd_mesh_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_rename_device(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    _print_json(settings.rename_station(client, gid, args.station, args.name))
+    return 0
+
+
+def cmd_bridge_mode(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    ap_id = args.ap
+    if not ap_id:
+        if args.dry_run:
+            ap_id = "<ap_id>"
+        else:
+            gid = _resolve_group_id(args, cfg, client)
+            groups = client.get_groups().get("groups", [])
+            target = next((g for g in groups if g.get("id") == gid), None)
+            if not target:
+                raise GoogleWifiError(f"Group {gid} not found.")
+            aps = target.get("accessPoints", [])
+            root = next(
+                (a for a in aps if (a.get("accessPointProperties") or {}).get("isGroupRoot")),
+                aps[0] if aps else None,
+            )
+            if not root:
+                raise GoogleWifiError("No access points found for bridge mode.")
+            ap_id = str(root["id"])
+    _print_json(settings.set_bridge_mode(client, ap_id, enabled=args.on, wait=args.wait))
+    return 0
+
+
+def cmd_mesh_update(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    _print_json(settings.update_mesh_network(client, gid, wait=args.wait))
+    return 0
+
+
+def cmd_local_status(args: argparse.Namespace) -> int:
+    _print_json(
+        local.get_local_status(
+            router_ip=args.ip,
+            local_auth_token=args.token,
+            use_https=args.https,
+            redact=not args.no_redact,
+        )
+    )
+    return 0
+
+
+def cmd_wan(args: argparse.Namespace) -> int:
+    router_ip = args.ip
+    token = args.token
+    if args.dry_run:
+        router_ip = router_ip or local.DEFAULT_ROUTER_IP
+    elif not token or not router_ip:
+        client, cfg = _build_client(args)
+        gid = _resolve_group_id(args, cfg, client)
+        resolved_ip, resolved_token = local.resolve_root_ap_local_info(client, gid)
+        router_ip = router_ip or resolved_ip
+        token = token or resolved_token
+
+    if args.wan_action == "dhcp":
+        _print_json(
+            local.set_wan_config(
+                router_ip,
+                "dhcp",
+                local_auth_token=token,
+                dry_run=args.dry_run,
+            )
+        )
+        return 0
+    if args.wan_action == "pppoe":
+        password = args.password
+        if password is None:
+            password = getpass.getpass("PPPoE password (input hidden): ")
+        _print_json(
+            local.set_wan_config(
+                router_ip,
+                "pppoe",
+                local_auth_token=token,
+                username=args.username,
+                password=password,
+                dry_run=args.dry_run,
+            )
+        )
+        return 0
+    if args.wan_action == "static":
+        _print_json(
+            local.set_wan_config(
+                router_ip,
+                "static",
+                local_auth_token=token,
+                ip_address=args.wan_ip,
+                netmask=args.netmask,
+                gateway=args.gateway,
+                dry_run=args.dry_run,
+            )
+        )
+        return 0
+    raise ValueError(f"Unknown wan action: {args.wan_action}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="gwifi",
@@ -698,10 +847,17 @@ def build_parser() -> argparse.ArgumentParser:
     p_metrics.set_defaults(func=cmd_metrics)
 
     p_speed = sub.add_parser("speedtest", help="Run a WAN speed test")
+    p_speed.add_argument("--grpc", action="store_true", help="Use gRPC StartWanSpeedTest")
+    p_speed.add_argument("--wait", action="store_true", help="Poll operation until DONE (with --grpc)")
+    p_speed.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending (with --grpc)")
     p_speed.set_defaults(func=cmd_speedtest)
 
     p_mesh = sub.add_parser("meshtest", help="Run a mesh speed test")
     p_mesh.add_argument("--ap", help="Specific leaf access point ID")
+    p_mesh.add_argument("--root-ap", help="Root access point ID (with --grpc)")
+    p_mesh.add_argument("--grpc", action="store_true", help="Use gRPC EnableLocalSpeedTest + StartMeshSpeedTest")
+    p_mesh.add_argument("--wait", action="store_true", help="Poll operations until DONE (with --grpc)")
+    p_mesh.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending (with --grpc)")
     p_mesh.set_defaults(func=cmd_meshtest)
 
     p_reboot = sub.add_parser("reboot", help="Reboot whole network or one access point")
@@ -1019,6 +1175,62 @@ def build_parser() -> argparse.ArgumentParser:
     p_mc.add_argument("--payload-base64", default="", help="Optional base64-encoded command payload")
     p_mc.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
     p_mc.set_defaults(func=cmd_mesh_command)
+
+    p_ren = sub.add_parser("rename-device", help="Rename a connected client device (gRPC UpdateStationName)")
+    p_ren.add_argument("--station", required=True, help="Target station ID")
+    p_ren.add_argument("--name", required=True, help="New friendly device name")
+    p_ren.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_ren.set_defaults(func=cmd_rename_device)
+
+    p_br = sub.add_parser(
+        "bridge-mode",
+        help="Switch a standalone root AP between Bridge Mode and NAT (gRPC UpdateBridgeMode)",
+    )
+    br_mode = p_br.add_mutually_exclusive_group(required=True)
+    br_mode.add_argument("--on", action="store_true", help="Enable Bridge Mode")
+    br_mode.add_argument("--off", action="store_true", help="Disable Bridge Mode (standard NAT)")
+    p_br.add_argument("--ap", default=None, help="Root AP ID (auto-detected if omitted)")
+    p_br.add_argument("--wait", action="store_true", help="Poll operation until DONE")
+    p_br.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_br.set_defaults(func=cmd_bridge_mode)
+
+    p_mu = sub.add_parser("mesh-update", help="Trigger mesh network config update (gRPC UpdateMeshNetwork)")
+    p_mu.add_argument("--wait", action="store_true", help="Poll operation until DONE")
+    p_mu.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_mu.set_defaults(func=cmd_mesh_update)
+
+    p_ls = sub.add_parser("local-status", help="Read local router /api/v1/status directly over LAN")
+    p_ls.add_argument("--ip", default=local.DEFAULT_ROUTER_IP, help=f"Router LAN IP (default: {local.DEFAULT_ROUTER_IP})")
+    p_ls.add_argument("--https", action="store_true", help="Use HTTPS port 8443 instead of HTTP port 80")
+    p_ls.add_argument("--token", default=None, help="Optional cast-local-authorization-token (implies --https)")
+    p_ls.add_argument("--no-redact", action="store_true", help="Do not redact sensitive keys in output")
+    p_ls.set_defaults(func=cmd_local_status)
+
+    p_wan = sub.add_parser("wan", help="Configure local router WAN mode via POST /api/v1/wan-configuration")
+    wan_sub = p_wan.add_subparsers(dest="wan_action", required=True)
+
+    p_w_dhcp = wan_sub.add_parser("dhcp", help="Set WAN mode to DHCP")
+    p_w_dhcp.add_argument("--ip", default=None, help="Router LAN IP (auto-resolved if omitted)")
+    p_w_dhcp.add_argument("--token", default=None, help="cast-local-authorization-token (auto-resolved if omitted)")
+    p_w_dhcp.add_argument("--dry-run", action="store_true", help="Print redacted request without sending")
+    p_w_dhcp.set_defaults(func=cmd_wan)
+
+    p_w_pppoe = wan_sub.add_parser("pppoe", help="Set WAN mode to PPPoE")
+    p_w_pppoe.add_argument("--ip", default=None, help="Router LAN IP (auto-resolved if omitted)")
+    p_w_pppoe.add_argument("--token", default=None, help="cast-local-authorization-token (auto-resolved if omitted)")
+    p_w_pppoe.add_argument("--username", required=True, help="PPPoE username")
+    p_w_pppoe.add_argument("--password", default=None, help="PPPoE password (prompts hidden if omitted)")
+    p_w_pppoe.add_argument("--dry-run", action="store_true", help="Print redacted request without sending")
+    p_w_pppoe.set_defaults(func=cmd_wan)
+
+    p_w_static = wan_sub.add_parser("static", help="Set WAN mode to Static IPv4")
+    p_w_static.add_argument("--ip", default=None, help="Router LAN IP (auto-resolved if omitted)")
+    p_w_static.add_argument("--token", default=None, help="cast-local-authorization-token (auto-resolved if omitted)")
+    p_w_static.add_argument("--wan-ip", required=True, help="Static WAN IPv4 address")
+    p_w_static.add_argument("--netmask", required=True, help="Static WAN IPv4 netmask")
+    p_w_static.add_argument("--gateway", required=True, help="Static WAN gateway IPv4 address")
+    p_w_static.add_argument("--dry-run", action="store_true", help="Print redacted request without sending")
+    p_w_static.set_defaults(func=cmd_wan)
 
     return parser
 

@@ -507,3 +507,103 @@ def test_frontend_services_mesh_results_ppn_schedules_and_mesh_command():
     assert m.call_args.kwargs["oauth_scope"] == settings.HOMEGRAPH_OAUTH_SCOPE
     assert mc["count"] == 1
     assert mc["responses"][0]["result"]["command_type"] == "example.Command"
+
+
+def test_v040_hidden_rpcs_and_station_rename():
+    client = _make_client()
+
+    # DeletePrioritizedStation (bvtg: #1 group_id)
+    with patch.object(client, "grpc_unary", return_value=_make_op_response("op-dp")) as m:
+        res = settings.delete_prioritized_station_grpc(client, "g1")
+    assert m.call_args.args[0] == settings.METHOD_DELETE_PRIORITIZED_STATION
+    assert _as_dict(m.call_args.args[1])[1] == [b"g1"]
+    assert res["operation_id"] == "op-dp"
+
+    # EnableLocalSpeedTest (bvti: #1 root_ap_id)
+    with patch.object(client, "grpc_unary", return_value=_make_op_response("op-el")) as m:
+        res = settings.enable_local_speedtest(client, "ap-root")
+    assert m.call_args.args[0] == settings.METHOD_ENABLE_LOCAL_SPEEDTEST
+    assert _as_dict(m.call_args.args[1])[1] == [b"ap-root"]
+    assert res["operation_id"] == "op-el"
+
+    # StartMeshSpeedTest (bvtp: #1 leaf_ap_id, #2 root_ap_id)
+    with patch.object(client, "grpc_unary", return_value=_make_op_response("op-sm")) as m:
+        res = settings.start_mesh_speedtest_grpc(client, "ap-leaf", "ap-root")
+    assert m.call_args.args[0] == settings.METHOD_START_MESH_SPEEDTEST
+    sm_outer = _as_dict(m.call_args.args[1])
+    assert sm_outer[1] == [b"ap-leaf"]
+    assert sm_outer[2] == [b"ap-root"]
+    assert res["operation_id"] == "op-sm"
+
+    # run_mesh_speedtest_grpc 2-step flow + results
+    mr_entry = (
+        encode_field_bytes(1, encode_field_varint(1, 1700000000))
+        + encode_field_string(2, "ap-leaf")
+        + encode_field_varint(4, 250_000_000)
+    )
+    with (
+        patch.object(
+            client,
+            "grpc_unary",
+            side_effect=[
+                _make_op_response("op-el"),
+                _make_op_response("op-sm1"),
+                encode_field_bytes(1, mr_entry),
+            ],
+        ) as m,
+        patch.object(client, "wait_operation", return_value={"operationState": "DONE"}) as m_wait,
+    ):
+        run = settings.run_mesh_speedtest_grpc(client, "g1", "ap-root", ["ap-leaf"], wait=True)
+    assert m.call_count == 3
+    assert m_wait.call_count == 2
+    assert run["results"]["results"][0]["receive_mbps"] == 250.0
+
+    # run_mesh_speedtest_grpc dry-run
+    dry = _make_client(dry_run=True)
+    dry_run = settings.run_mesh_speedtest_grpc(dry, "g1", "ap-root", ["ap-l1", "ap-l2"], wait=True)
+    assert dry_run["dry_run"] is True
+    assert len(dry_run["steps"]) == 3
+    assert dry_run["steps"][0]["method"] == settings.METHOD_ENABLE_LOCAL_SPEEDTEST
+    assert dry_run["steps"][1]["method"] == settings.METHOD_START_MESH_SPEEDTEST
+    assert dry_run["steps"][1]["request"]["leaf_ap_id"] == "ap-l1"
+
+    with pytest.raises(ValueError, match="At least one leaf_ap_id"):
+        settings.run_mesh_speedtest_grpc(client, "g1", "ap-root", [])
+
+    # StartWanSpeedTest (bvtr: #1 group_id)
+    with patch.object(client, "grpc_unary", return_value=_make_op_response("op-wan")) as m:
+        res = settings.start_wan_speedtest_grpc(client, "g1")
+    assert m.call_args.args[0] == settings.METHOD_START_WAN_SPEEDTEST
+    assert _as_dict(m.call_args.args[1])[1] == [b"g1"]
+    assert res["operation_id"] == "op-wan"
+
+    # UpdateBridgeMode (bvtv: #1 ap_id, #2 bool is_bridged: True=bridge, False=NAT omitted)
+    with patch.object(client, "grpc_unary", return_value=_make_op_response("op-br")) as m:
+        settings.set_bridge_mode(client, "ap-root", True)
+    assert m.call_args.args[0] == settings.METHOD_UPDATE_BRIDGE_MODE
+    br_on = _as_dict(m.call_args.args[1])
+    assert br_on[1] == [b"ap-root"]
+    assert br_on[2] == [1]
+
+    with patch.object(client, "grpc_unary", return_value=_make_op_response("op-nat")) as m:
+        settings.set_bridge_mode(client, "ap-root", False)
+    br_off = _as_dict(m.call_args.args[1])
+    assert br_off[1] == [b"ap-root"]
+    assert 2 not in br_off  # proto3 omits false
+
+    # UpdateMeshNetwork (bvuj: #1 group_id)
+    with patch.object(client, "grpc_unary", return_value=_make_op_response("op-mu")) as m:
+        res = settings.update_mesh_network(client, "g1")
+    assert m.call_args.args[0] == settings.METHOD_UPDATE_MESH_NETWORK
+    assert _as_dict(m.call_args.args[1])[1] == [b"g1"]
+    assert res["operation_id"] == "op-mu"
+
+    # UpdateStationName (bvwk: #1 group_id, #2 station_id, #3 name) -> empty bvwl
+    with patch.object(client, "grpc_unary", return_value=b"") as m:
+        res = settings.rename_station(client, "g1", "st-42", "Living Room TV")
+    assert m.call_args.args[0] == settings.METHOD_UPDATE_STATION_NAME
+    rn_outer = _as_dict(m.call_args.args[1])
+    assert rn_outer[1] == [b"g1"]
+    assert rn_outer[2] == [b"st-42"]
+    assert rn_outer[3] == [b"Living Room TV"]
+    assert res["ok"] is True

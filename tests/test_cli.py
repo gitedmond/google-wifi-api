@@ -334,3 +334,82 @@ def test_extended_grpc_commands_dry_run(tmp_path: Path, capsys):
     mc_out = json.loads(capsys.readouterr().out)
     assert mc_out["method"].endswith("/SendCommands")
     assert mc_out["oauth_scope"] == "oauth2:https://www.googleapis.com/auth/homegraph"
+
+
+def test_v040_cli_commands_dry_run(tmp_path: Path, capsys):
+    missing_cfg = tmp_path / "missing.json"
+    base = ["--config", str(missing_cfg), "--group", "g1"]
+
+    assert main(base + ["prioritize", "--clear", "--grpc", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/DeletePrioritizedStation")
+
+    assert main(base + ["speedtest", "--grpc", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/StartWanSpeedTest")
+
+    assert main(base + ["meshtest", "--grpc", "--dry-run"]) == 0
+    mt_out = json.loads(capsys.readouterr().out)
+    assert mt_out["dry_run"] is True
+    assert mt_out["steps"][0]["method"].endswith("/EnableLocalSpeedTest")
+    assert mt_out["steps"][1]["method"].endswith("/StartMeshSpeedTest")
+
+    assert main(base + ["rename-device", "--station", "st-1", "--name", "Office PC", "--dry-run"]) == 0
+    rn_out = json.loads(capsys.readouterr().out)
+    assert rn_out["method"].endswith("/UpdateStationName")
+    assert rn_out["request"]["name"] == "Office PC"
+
+    assert main(base + ["bridge-mode", "--on", "--dry-run"]) == 0
+    br_out = json.loads(capsys.readouterr().out)
+    assert br_out["method"].endswith("/UpdateBridgeMode")
+    assert br_out["request"]["bridge_mode"] is True
+
+    assert main(base + ["bridge-mode", "--off", "--ap", "ap-1", "--dry-run"]) == 0
+    br_off = json.loads(capsys.readouterr().out)
+    assert br_off["request"]["ap_id"] == "ap-1"
+    assert br_off["request"]["bridge_mode"] is False
+
+    assert main(base + ["mesh-update", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/UpdateMeshNetwork")
+
+    assert main(base + ["wan", "dhcp", "--dry-run"]) == 0
+    wd = json.loads(capsys.readouterr().out)
+    assert wd["body"] == {"type": "dhcp"}
+    assert wd["url"].endswith(":8443/api/v1/wan-configuration")
+
+    assert (
+        main(
+            base
+            + ["wan", "pppoe", "--username", "user1", "--password", "secretpass", "--token", "lat-tok", "--dry-run"]
+        )
+        == 0
+    )
+    wp_raw = capsys.readouterr().out
+    assert "secretpass" not in wp_raw
+    assert "lat-tok" not in wp_raw
+    wp = json.loads(wp_raw)
+    assert wp["body"]["password"] == "<REDACTED>"
+    assert wp["headers"]["cast-local-authorization-token"] == "<REDACTED>"
+
+    assert (
+        main(
+            base
+            + [
+                "wan",
+                "static",
+                "--wan-ip",
+                "203.0.113.10",
+                "--netmask",
+                "255.255.255.0",
+                "--gateway",
+                "203.0.113.1",
+                "--dry-run",
+            ]
+        )
+        == 0
+    )
+    ws = json.loads(capsys.readouterr().out)
+    assert ws["body"] == {
+        "type": "static",
+        "ipAddress": "203.0.113.10",
+        "netmask": "255.255.255.0",
+        "gateway": "203.0.113.1",
+    }

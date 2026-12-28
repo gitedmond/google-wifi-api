@@ -16,11 +16,16 @@ Google Wifi does not provide a desktop app or a writable local web interface (`1
 | WAN & mesh AP status | `gwifi status` | REST `GET /v2/groups/{id}/status` | — |
 | Connected devices & MACs | `gwifi devices [--macs] [--json]` | REST `GET /v2/groups/{id}/stations` | — |
 | Realtime throughput | `gwifi metrics` | REST `GET /v2/groups/{id}/realtimeMetrics` | — |
-| WAN speed test | `gwifi speedtest` | REST `POST /v2/groups/{id}/wanSpeedTest` | — |
-| Mesh speed test | `gwifi meshtest [--ap <ap_id>]` | REST `POST /v2/accesspoints/{id}/meshSpeedTest` | — |
+| WAN speed test | `gwifi speedtest [--grpc] [--wait] [--dry-run]` | REST `wanSpeedTest` or gRPC `StartWanSpeedTest` | With `--grpc` |
+| Mesh speed test | `gwifi meshtest [--ap <id>] [--root-ap <id>] [--grpc] [--wait]` | REST `meshSpeedTest` or 2-step gRPC `EnableLocalSpeedTest` + `StartMeshSpeedTest` | With `--grpc` |
 | Reboot mesh or single AP | `gwifi reboot [--ap <ap_id>]` | REST + gRPC fallback `UtilityService/RebootGroup` | Yes |
 | Pause / unpause device | `gwifi pause <station_id> --on\|--off` | REST `PUT /v2/groups/{id}/stationBlocking` | Yes |
-| Prioritize device | `gwifi prioritize [<station_id>] [--hours 1..6] [--grpc] [--clear]` | REST `PUT/DELETE` or gRPC `UpdatePrioritizedStation` | Yes |
+| Prioritize device | `gwifi prioritize [<station_id>] [--hours 1..6] [--grpc] [--clear]` | REST `PUT/DELETE` or gRPC `{Update,Delete}PrioritizedStation` | Yes |
+| Rename connected device | `gwifi rename-device --station <id> --name <name>` | gRPC `StationsService/UpdateStationName` | Yes |
+| Bridge Mode / NAT toggle | `gwifi bridge-mode --on\|--off [--ap <id>]` | gRPC `NetworkSettingsService/UpdateBridgeMode` (standalone root AP only) | Yes (`--wait`) |
+| Update mesh network | `gwifi mesh-update` | gRPC `NetworkSettingsService/UpdateMeshNetwork` | Yes (`--wait`) |
+| Local router status | `gwifi local-status [--ip <ip>] [--https] [--token <lat>]` | Local `GET http://<ip>/api/v1/status` or `https://<ip>:8443/api/v1/status` | — |
+| WAN mode (DHCP/PPPoE/Static) | `gwifi wan dhcp\|pppoe\|static ...` | Local `POST https://<ip>:8443/api/v1/wan-configuration` | Yes (redacts secrets) |
 | AP LED brightness | `gwifi lighting <ap_id> --intensity 0..100 [--auto]` | REST `PUT /v2/accesspoints/{id}/lighting` | Yes |
 | Custom / Auto / ISP DNS | `gwifi dns --mode auto\|isp\|custom [--servers ...]` | gRPC `NetworkSettingsService/UpdateDns` | Yes (`--wait`) |
 | Add IPv4 port forward | `gwifi port-forward add --ip <ip> --wan-port <p> --proto ...` | gRPC `NetworkSettingsService/CreatePortForwarding` | Yes (`--wait`) |
@@ -117,12 +122,13 @@ gwifi groups [--raw] [--no-redact]
 gwifi status
 gwifi devices [--macs] [--json]
 gwifi metrics
-gwifi speedtest
-gwifi meshtest [--ap <ap_id>]
+gwifi speedtest [--grpc] [--wait] [--dry-run]
+gwifi meshtest [--ap <ap_id>] [--root-ap <ap_id>] [--grpc] [--wait] [--dry-run]
 gwifi reboot [--ap <ap_id>] [--dry-run]
 gwifi pause <station_id> --on|--off [--dry-run]
-gwifi prioritize [<station_id>] [--hours 1..6] [--clear] [--dry-run]
+gwifi prioritize [<station_id>] [--hours 1..6] [--clear] [--grpc] [--wait] [--dry-run]
 gwifi lighting <ap_id> --intensity 0..100 [--auto] [--dry-run]
+gwifi local-status [--ip 192.168.86.1] [--https] [--token <lat>] [--no-redact]
 ```
 
 ### Network Settings (Proto3 gRPC on `googlehomefoyer-pa.googleapis.com:443`)
@@ -177,6 +183,16 @@ gwifi safe-search --labels <set_id> --on|--off [--create]
 gwifi family-pause --on --labels <set_id> --minutes 60 --wait
 gwifi schedule create --labels <set_id> --name "Bedtime" --days mon tue wed thu fri --start 22:00 --end 07:00 --timezone America/New_York
 gwifi schedule delete --id <policy_id>
+
+# Device rename, Bridge Mode (standalone root AP only), and mesh config update
+gwifi rename-device --station <station_id> --name "Office PC"
+gwifi bridge-mode --on|--off [--ap <root_ap_id>] [--wait] [--dry-run]
+gwifi mesh-update [--wait] [--dry-run]
+
+# Local router WAN configuration (requires LAN access to router :8443)
+gwifi wan dhcp [--ip 192.168.86.1] [--dry-run]
+gwifi wan pppoe --username <user> [--dry-run]          # prompts hidden for password
+gwifi wan static --wan-ip <ip> --netmask <mask> --gateway <gw> [--dry-run]
 
 # Generic Home Graph / Matter trait command (homegraph OAuth scope)
 gwifi mesh-command --structure <structure_id> --target-path <target_path> --command-type <type_url> [--payload-base64 <b64>]
@@ -237,7 +253,11 @@ If a future Google Home Android update changes or adds gRPC RPCs:
 - **Are Wi-Fi passwords and tokens safe in CLI output?**
   Yes. `gwifi groups --raw` and `gwifi psks` redact Wi-Fi PSKs, mesh KEKs, tokens, and manager emails by default, and `gwifi wifi` / `gwifi guest-wifi` also redact `psk` and `payload_hex` during `--dry-run`.
 - **What about Bridge Mode and WAN mode (PPPoE / Static WAN)?**
-  Static analysis of Google Home `4.42.29.2` (`NetworkModeUpdateWorker.java` / `WanSettingsView.java`) confirmed those settings are initiated locally over LAN/BLE rather than via a cloud Foyer write RPC (since switching them interrupts cloud connectivity).
+  `gwifi` covers **both** as of `v0.4.0`:
+  - **Bridge Mode** uses cloud gRPC `NetworkSettingsService/UpdateBridgeMode` (`gwifi bridge-mode --on|--off`), though Google Home restricts it to a single standalone root AP (no mesh leaf nodes, Guest Wi-Fi disabled).
+  - **WAN mode** (DHCP / PPPoE / Static IPv4) uses the router's local HTTPS API (`POST https://<router_ip>:8443/api/v1/wan-configuration`, via `gwifi wan dhcp|pppoe|static`), auto-fetching `cast-local-authorization-token` from the root AP via `GET /v2/groups`. Requires LAN connectivity to the router.
+- **What is still outside `gwifi` CLI writes?**
+  Preferred Activities QoS (Video Conferencing / Gaming / VoIP), Wi-Fi Labs, Notifications, Software Channel, and AFC live in Home Graph's dynamic `UsersService/{Get,Set}UserPreferences` engine; Matter traits use `gwifi mesh-command`; OOBE/BLE setup and destructive factory resets (`DeleteGroup`/`DeleteAccessPoint`) are intentionally omitted for safety.
 
 ---
 
@@ -247,7 +267,7 @@ If a future Google Home Android update changes or adds gRPC RPCs:
 python -m pytest -v
 ```
 
-*(All 35 unit tests run offline using mock fixtures such as `MyHomeWifi` and require no real credentials or network access.)*
+*(All 41 unit tests run offline using mock fixtures such as `MyHomeWifi` and require no real credentials or network access.)*
 
 ---
 

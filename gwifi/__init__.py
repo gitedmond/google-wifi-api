@@ -1,6 +1,6 @@
 """gwifi: CLI and client library for Google Wifi / Nest Wifi."""
 
-from . import settings
+from . import local, settings
 from .auth import (
     DEFAULT_CONFIG_PATH,
     DEFAULT_OAUTH_SERVICE,
@@ -15,7 +15,7 @@ from .auth import (
 )
 from .client import GoogleWifiClient
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = [
     "__version__",
@@ -30,5 +30,6 @@ __all__ = [
     "GoogleWifiForbiddenError",
     "GoogleWifiRateLimitError",
     "GoogleWifiApiError",
+    "local",
     "settings",
 ]

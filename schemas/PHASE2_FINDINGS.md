@@ -12,17 +12,17 @@ Static reverse engineering of **Google Home `4.42.29.2`** (`com.google.android.a
 
 ---
 
-## 1. Complete Discovered gRPC Services (9 Services, 27 Unique Methods)
+## 1. Complete Discovered gRPC Services (9 Services; `NetworkSettingsService` 23/23 & `StationsService` 9/9)
 
-- `google.wirelessaccess.accesspoints.v2.NetworkSettingsService`:
-  `UpdateDns`, `CreatePortForwarding`, `CreateExposedPort`, `DeleteExposedPort`, `UpdateIpv6Config`, `UpdateUpnpConfig`, `UpdateLanAddresses`, `UpdatePrioritizedStation`, `UpdatePrimaryWirelessConfig`, `UpdateGuestWirelessConfig`, `UpdateGuestNetworkPskVisibility`, `UpdateWpa3`, `UpdateSpectrumConfig`, `UpdateMeshNetwork`, `StartWanSpeedTest`, `StartWifiblasterSpeedTest`, `GetPsks`, `CreateOperationForGetPsks`, `GetPpn`
-- `google.wirelessaccess.accesspoints.v2.StationsService`:
-  `UpdateStationStaticIp`, `ListStations`, `ListSensitiveInfo`, `CreateOperationForListSensitiveInfo`, `UpdatePpnStationExclusionRules`, `CreateStationSet`, `UpdateStationSet`, `DeleteStationSet`
+- `google.wirelessaccess.accesspoints.v2.NetworkSettingsService` (**23/23 slots mapped**):
+  `UpdateDns`, `CreatePortForwarding`, `CreateExposedPort`, `DeleteExposedPort`, `DeletePrioritizedStation`, `EnableLocalSpeedTest`, `StartMeshSpeedTest`, `StartWanSpeedTest`, `StartWifiblasterSpeedTest`, `UpdateBridgeMode`, `UpdateIpv6Config`, `UpdateUpnpConfig`, `UpdateLanAddresses`, `UpdateMeshNetwork`, `UpdatePrioritizedStation`, `UpdatePrimaryWirelessConfig`, `UpdateGuestWirelessConfig`, `UpdateGuestNetworkPskVisibility`, `UpdateWpa3`, `UpdateSpectrumConfig`, `GetPsks`, `CreateOperationForGetPsks`, `GetPpn`
+- `google.wirelessaccess.accesspoints.v2.StationsService` (**9/9 slots mapped**):
+  `ListStations`, `UpdateStationName`, `CreateOperationForListSensitiveInfo`, `ListSensitiveInfo`, `CreateStationSet`, `UpdateStationSet`, `DeleteStationSet`, `UpdatePpnStationExclusionRules`, `UpdateStationStaticIp`
 - `google.wirelessaccess.accesspoints.v2.UtilityService`:
   `RebootGroup`, `RebootGroupWhenUpdateReady`, `UpdateDataCollection`
 - `google.wirelessaccess.accesspoints.v2.OperationsService`:
   `GetOperationState`
-- Other services present (not needed for Phase 3): `FamilyHubService`, `GroupsService`, `InsightsService`, `OobeService`, `VersionsService`.
+- Other services present: `FamilyHubService`, `GroupsService`, `InsightsService`, `OobeService`, `VersionsService`.
 
 ---
 
@@ -166,5 +166,47 @@ All standard write RPCs return a wrapper message containing `#1 Operation` (`bvv
   - Request `bryy`: `#1 brzb` (`#1 string structure_id`, `#2 enum resource_type=1`), `#2 brzp` (`#1 repeated brzk`: `#1 string target_path`, `#2 brzr`: `#1 string command_type`, `#2 string base64_payload`, `#5 google.protobuf.Any`).
   - Used by Google Home for Matter/Home Graph trait commands including `WiFiMeshStatus` (`cluster 1611070600`, `StartWifiMeshSpeedTestCommand`, `bjcf.java`).
 
-### 2.10 Local-Only Settings (Not Cloud Write RPCs)
-- **Bridge Mode / Network Mode** (`NetworkModeUpdateWorker.java`) and **WAN connection mode** (DHCP / Static WAN / PPPoE, `WanSettingsView.java`): Initiated locally over LAN/BLE because changing them interrupts cloud connectivity; no cloud write RPC exists in `NetworkSettingsService` (the cloud worker only polls the resulting operation).
+### 2.10 Previously JADX-Overflowed RPCs & `v0.4.0` Additions (Verified from DEX Bytecode)
+
+Five slots inside `bvsx` (`NetworkSettingsService`) and `bvvw` (`StationsService`) were missed in initial Java scanning due to `JadxOverflowException` (`Method dump skipped`). Inspecting the raw `base.apk` DEX bytecode closed **100%** of both services:
+
+- **`NetworkSettingsService/DeletePrioritizedStation`** (`bvsx.e`, `xjy.invokeSuspend`):
+  - Request `bvtg`: `#1 string group_id`. Response `bvth`: `#1 Operation (bvvh)`.
+- **`NetworkSettingsService/EnableLocalSpeedTest`** (`bvsx.f`, `adfj.a`, verified live):
+  - Request `bvti`: `#1 string root_ap_id`. Response `bvtj`: `#1 Operation (bvvh)`.
+  - Dispatches `_apInsights._enableLocalSpeedTest` on `speed-test-daemon`.
+- **`NetworkSettingsService/StartMeshSpeedTest`** (`bvsx.h`, `adfj.a`, verified live):
+  - Request `bvtp`: `#1 string leaf_ap_id` (client AP), `#2 string root_ap_id` (server AP). Response `bvtq`: `#1 Operation (bvvh)`.
+  - Dispatches `_apInsights._runLocalSpeedTest` on `speed-test-daemon`.
+  - **2-step Google Home flow**: (1) `EnableLocalSpeedTest(root_ap_id)` + poll; (2) for each leaf AP, `StartMeshSpeedTest(leaf_ap_id, root_ap_id)` + poll; (3) read `InsightsService/GetMeshSpeedTestResults(group_id)`.
+- **`NetworkSettingsService/StartWanSpeedTest`** (`bvsx.i`, `bbn.java`):
+  - Request `bvtr`: `#1 string group_id`. Response `bvts`: `#1 Operation (bvvh)`.
+- **`NetworkSettingsService/UpdateBridgeMode`** (`bvsx.k`, `abup.invokeSuspend` + `admm.java`):
+  - Request `bvtv`: `#1 string ap_id` (root AP), `#2 bool is_bridged` (`true` = Bridge Mode, `false` = Standard NAT — verified via `admm.b()` and `abup` passing `admm.i != admf.BRIDGE`).
+  - Response `bvtw`: `#1 Operation (bvvh)`.
+  - **UI Constraint (`admm.c`)**: Google Home only allows Bridge Mode on a single standalone router (`accessPoints.size() == 1`, `isGroupRoot == true`, Guest Wi-Fi disabled).
+- **`NetworkSettingsService/UpdateMeshNetwork`** (`bvsx.o`, `anjd.java`):
+  - Request `bvuj`: `#1 string group_id`. Response `bvuk`: `#1 Operation (bvvh)`.
+- **`StationsService/UpdateStationName`** (`bvvw.b`, `adph.invokeSuspend` + `advj.java`):
+  - Request `bvwk`: `#1 string group_id`, `#2 string station_id`, `#3 string friendly_name`. Response `bvwl`: empty.
+
+### 2.11 Local Router HTTPS `:8443` / HTTP `:80` `/api/v1/` API (WAN Configuration)
+
+Verified directly from `aci.ab`, `aoei.java`, `adbn.java`, `adch.java`, `adci.java`, and `adcj.java`:
+
+- **Base URL**: `https://<router_ip>:8443/api/v1/` (self-signed TLS; used when `cast-local-authorization-token` is provided) or `http://<router_ip>:80/api/v1/`.
+- **Headers**:
+  - `Origin: https://www.google.com`
+  - `X-XSRF-Protection: 1` (required on `POST`)
+  - `cast-local-authorization-token: <localAuthorizationToken>` (from root AP's `accessPointProperties.localAuthorizationToken` in `GET /v2/groups`)
+- **`GET /api/v1/status`** (verified `200 OK` live on both `:80` and `:8443`): returns `dns`, `setupState`, `software`, `system`, `wan`.
+- **`POST /api/v1/wan-configuration`**:
+  - DHCP (`adch`): `{"type": "dhcp"}`
+  - PPPoE (`adci`): `{"type": "pppoe", "username": "<user>", "password": "<pass>"}`
+  - Static WAN (`adcj`): `{"type": "static", "ipAddress": "<ip>", "netmask": "<mask>", "gateway": "<gw>"}`
+
+### 2.12 Remaining Architectural Boundaries
+
+- **Home Graph Structure Preferences (`google.internal.home.foyer.v1.UsersService/{Get,Set}UserPreferences`)**: `achn.java` / `achk.java` / `bcax.java` drive dynamic UI preference trees including Preferred Activities QoS (`bckz` items `919` Video Conferencing, `920` Gaming, `921` VoIP under `bcla` selector `82`), Wi-Fi Notifications (`99`), Wi-Fi Labs (`84`), Software Channel (`85`), and AFC (`142`). Not wrapped as standalone `gwifi` CLI toggles yet.
+- **Matter / Nest Wifi Pro Traits**: Route through `MeshInteractionService/SendCommands` (`homegraph` scope; already exposed via `gwifi mesh-command`), including `WiFiMeshStatus` cluster `1611070600`.
+- **OOBE / BLE Setup & Destructive Factory Reset** (`DeleteGroup` / `DeleteAccessPoint`): Intentionally excluded from CLI writes for safety.

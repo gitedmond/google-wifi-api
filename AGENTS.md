@@ -83,8 +83,8 @@ Follow this sequence whenever modifying a live network:
 | Check WAN & mesh nodes | `gwifi status` | REST `GET /v2/groups/{id}/status` | Read-only |
 | List connected devices | `gwifi devices [--macs] [--json]` | REST `GET /v2/groups/{id}/stations` | Read-only; use `--json` for structured parsing |
 | Realtime throughput | `gwifi metrics` | REST `GET /v2/groups/{id}/realtimeMetrics` | Read-only |
-| Run WAN speed test | `gwifi speedtest` | REST `POST .../wanSpeedTest` | Read/diagnostic (~30s; saturates WAN briefly) |
-| Check mesh speed | `gwifi meshtest [--ap <id>]` | REST `POST .../meshSpeedTest` | Note: some topologies return HTTP 400; see `client.get_mesh_speedtest_results()` |
+| Run WAN speed test | `gwifi speedtest [--grpc] [--wait] [--dry-run]` | REST `wanSpeedTest` or gRPC `StartWanSpeedTest` | Read/diagnostic (~30s; saturates WAN briefly) |
+| Run mesh speed test | `gwifi meshtest [--ap <id>] [--root-ap <id>] [--grpc] [--wait] [--dry-run]` | REST `meshSpeedTest` or 2-step gRPC `EnableLocalSpeedTest` + `StartMeshSpeedTest` | Live-verified with `--grpc --wait`; returns fresh `GetMeshSpeedTestResults` |
 | Set DNS (Auto / ISP / Custom) | `gwifi dns --mode auto\|isp\|custom [--servers ...] [--wait] [--dry-run]` | gRPC `NetworkSettingsService/UpdateDns` | Disruptive; verify local DNS / homelab first |
 | Add IPv4 port forward | `gwifi port-forward add --ip <ip> --wan-port <p\|a-b> [--lan-port <p>] --proto tcp\|udp\|both [--wait] [--dry-run]` | gRPC `NetworkSettingsService/CreatePortForwarding` | Write; validates LAN IP and port range |
 | Add IPv6 exposed port | `gwifi port-forward add-ipv6 --station <id> --port <p\|a-b> --proto tcp\|udp\|both [--wait] [--dry-run]` | gRPC `NetworkSettingsService/CreateExposedPort` | Write |
@@ -112,11 +112,16 @@ Follow this sequence whenever modifying a live network:
 | Recurring pause schedules | `gwifi schedule create\|update\|delete ...` | gRPC `FamilyHubService/{Create,Update,Delete}BlockingSchedule` | Write |
 | Home Graph / Matter trait command | `gwifi mesh-command --structure <id> --target-path <p> --command-type <t>` | gRPC `MeshInteractionService/SendCommands` (`homegraph` scope) | Generic trait command runner |
 | Pause / unpause a device | `gwifi pause <station_id> --on\|--off [--dry-run]` | REST `PUT .../stationBlocking` | Write |
-| Prioritize a device | `gwifi prioritize [<station_id>] [--hours 1..6] [--grpc] [--clear] [--dry-run]` | REST `PUT/DELETE` or gRPC `UpdatePrioritizedStation` | Write |
+| Prioritize a device | `gwifi prioritize [<station_id>] [--hours 1..6] [--grpc] [--clear] [--wait] [--dry-run]` | REST `PUT/DELETE` or gRPC `{Update,Delete}PrioritizedStation` | Write |
+| Rename a device | `gwifi rename-device --station <id> --name <name> [--dry-run]` | gRPC `StationsService/UpdateStationName` | Non-disruptive write |
+| Toggle Bridge Mode / NAT | `gwifi bridge-mode --on\|--off [--ap <id>] [--wait] [--dry-run]` | gRPC `NetworkSettingsService/UpdateBridgeMode` | High risk; Google Home restricts to single standalone root AP |
+| Update mesh network | `gwifi mesh-update [--wait] [--dry-run]` | gRPC `NetworkSettingsService/UpdateMeshNetwork` | Write |
+| Read local router status | `gwifi local-status [--ip <ip>] [--https] [--token <lat>] [--no-redact]` | Local `GET /api/v1/status` (`:80` or `:8443`) | Read-only over LAN; redacted by default |
+| Set WAN mode (DHCP/PPPoE/Static) | `gwifi wan dhcp\|pppoe\|static [--ip <ip>] [--token <lat>] [--dry-run]` | Local `POST https://<ip>:8443/api/v1/wan-configuration` | High risk — changes upstream WAN; PPPoE password & token redacted in `--dry-run` |
 | Set AP LED brightness | `gwifi lighting <ap_id> --intensity 0..100 [--auto] [--dry-run]` | REST `PUT /v2/accesspoints/{id}/lighting` | Non-disruptive write |
 | Reboot mesh or single AP | `gwifi reboot [--ap <id>] [--dry-run]` | REST + gRPC fallback `UtilityService/RebootGroup` | Drops Wi-Fi & LAN for ~90-120s |
 
-**Not cloud-configurable:** Bridge Mode (`network_mode`) and WAN connection type (DHCP / Static WAN / PPPoE) are initiated locally over LAN/BLE in the Google Home app and have no cloud write RPC.
+**Service coverage & architectural boundaries:** `NetworkSettingsService` (23/23) and `StationsService` (9/9) are 100% mapped, plus the local `:8443` `/api/v1/` WAN API. Remaining Google Home settings outside standalone CLI writes: Preferred Activities QoS (Video Conferencing / Gaming / VoIP), Wi-Fi Labs, Notifications, Software Channel, and AFC (`UsersService/{Get,Set}UserPreferences` Structure preferences); Matter traits (use `gwifi mesh-command`); and intentionally omitted OOBE / factory reset.
 
 Global flags before the subcommand:
 - `--config <path>` — override `~/.config/gwifi/config.json`
@@ -129,7 +134,8 @@ Global flags before the subcommand:
 - `gwifi/auth.py` — `gpsoauth` token exchange, caching, and `~/.config/gwifi/config.json` storage.
 - `gwifi/client.py` — `GoogleWifiClient` (REST v2 + gRPC unary-unary helper + `redact_sensitive`).
 - `gwifi/proto_wire.py` — Zero-dependency Proto3 wire encoder/decoder (no `.proto` compiler required at runtime).
-- `gwifi/settings.py` — Validated Phase 3 gRPC write operations extracted from Google Home `4.42.29.2`.
+- `gwifi/local.py` — Local router HTTP `:80` / HTTPS `:8443` `/api/v1/` client (`get_local_status`, `set_wan_config`, `resolve_root_ap_local_info`).
+- `gwifi/settings.py` — Validated gRPC operations extracted from Google Home `4.42.29.2` (`NetworkSettingsService` 23/23, `StationsService` 9/9, `FamilyHubService`, `UtilityService`, `VersionsService`, `InsightsService`, `home.cloud.fe.app.wifi.*`, and `MeshInteractionService`).
 - `gwifi/cli.py` — CLI entry point (`gwifi` / `python -m gwifi`).
 - `schemas/PHASE2_FINDINGS.md` — Exact gRPC service paths, Proto3 field numbers, and enum definitions.
 - `API_AUDIT.md` — Endpoint inventory, auth flow, and REST vs. gRPC findings.
@@ -142,4 +148,4 @@ Global flags before the subcommand:
 ```bash
 python -m pytest -v
 ```
-All 35 unit tests run 100% offline using mocked responses and placeholder fixtures (`MyHomeWifi`, `g1`, `grp-42`) with zero network calls.
+All 41 unit tests run 100% offline using mocked responses and placeholder fixtures (`MyHomeWifi`, `g1`, `grp-42`) with zero network calls.

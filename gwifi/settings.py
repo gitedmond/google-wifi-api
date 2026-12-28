@@ -74,6 +74,27 @@ METHOD_GET_PSKS = "/google.wirelessaccess.accesspoints.v2.NetworkSettingsService
 METHOD_UPDATE_PRIORITIZED_STATION = (
     "/google.wirelessaccess.accesspoints.v2.NetworkSettingsService/UpdatePrioritizedStation"
 )
+METHOD_DELETE_PRIORITIZED_STATION = (
+    "/google.wirelessaccess.accesspoints.v2.NetworkSettingsService/DeletePrioritizedStation"
+)
+METHOD_ENABLE_LOCAL_SPEEDTEST = (
+    "/google.wirelessaccess.accesspoints.v2.NetworkSettingsService/EnableLocalSpeedTest"
+)
+METHOD_START_MESH_SPEEDTEST = (
+    "/google.wirelessaccess.accesspoints.v2.NetworkSettingsService/StartMeshSpeedTest"
+)
+METHOD_START_WAN_SPEEDTEST = (
+    "/google.wirelessaccess.accesspoints.v2.NetworkSettingsService/StartWanSpeedTest"
+)
+METHOD_UPDATE_BRIDGE_MODE = (
+    "/google.wirelessaccess.accesspoints.v2.NetworkSettingsService/UpdateBridgeMode"
+)
+METHOD_UPDATE_MESH_NETWORK = (
+    "/google.wirelessaccess.accesspoints.v2.NetworkSettingsService/UpdateMeshNetwork"
+)
+METHOD_UPDATE_STATION_NAME = (
+    "/google.wirelessaccess.accesspoints.v2.StationsService/UpdateStationName"
+)
 METHOD_START_WIFIBLASTER = (
     "/google.wirelessaccess.accesspoints.v2.NetworkSettingsService/StartWifiblasterSpeedTest"
 )
@@ -1293,3 +1314,164 @@ def mesh_send_command(
     if isinstance(raw, dict):
         return raw
     return parse_mesh_send_commands_response(raw)
+
+
+def delete_prioritized_station_grpc(
+    client: GoogleWifiClient,
+    group_id: str,
+    *,
+    wait: bool = False,
+) -> dict[str, Any]:
+    """Clear current prioritized station via NetworkSettingsService/DeletePrioritizedStation."""
+    gid = _require_non_empty(group_id, "group_id")
+    # bvtg: #1 string group_id
+    payload = encode_field_string(1, gid)
+    summary = {"group_id": gid}
+    raw = client.grpc_unary(METHOD_DELETE_PRIORITIZED_STATION, payload, is_write=True, summary=summary)
+    return _finalize_op_response(client, raw, wait=wait)
+
+
+def enable_local_speedtest(
+    client: GoogleWifiClient,
+    root_ap_id: str,
+    *,
+    wait: bool = False,
+) -> dict[str, Any]:
+    """Enable local speed test server on the root AP via NetworkSettingsService/EnableLocalSpeedTest."""
+    ap_id = _require_non_empty(root_ap_id, "root_ap_id")
+    # bvti: #1 string root_ap_id
+    payload = encode_field_string(1, ap_id)
+    summary = {"root_ap_id": ap_id}
+    raw = client.grpc_unary(METHOD_ENABLE_LOCAL_SPEEDTEST, payload, is_write=True, summary=summary)
+    return _finalize_op_response(client, raw, wait=wait)
+
+
+def start_mesh_speedtest_grpc(
+    client: GoogleWifiClient,
+    leaf_ap_id: str,
+    root_ap_id: str,
+    *,
+    wait: bool = False,
+) -> dict[str, Any]:
+    """Start a mesh speed test between a leaf AP and root AP via StartMeshSpeedTest."""
+    leaf = _require_non_empty(leaf_ap_id, "leaf_ap_id")
+    root = _require_non_empty(root_ap_id, "root_ap_id")
+    # bvtp: #1 string leaf_ap_id, #2 string root_ap_id
+    payload = encode_field_string(1, leaf) + encode_field_string(2, root)
+    summary = {"leaf_ap_id": leaf, "root_ap_id": root}
+    raw = client.grpc_unary(METHOD_START_MESH_SPEEDTEST, payload, is_write=True, summary=summary)
+    return _finalize_op_response(client, raw, wait=wait)
+
+
+def run_mesh_speedtest_grpc(
+    client: GoogleWifiClient,
+    group_id: str,
+    root_ap_id: str,
+    leaf_ap_ids: list[str],
+    *,
+    wait: bool = True,
+) -> dict[str, Any]:
+    """Run Google Home's 2-step gRPC mesh speed test flow (adfj.a) and return results.
+
+    Step 1: EnableLocalSpeedTest(root_ap_id)
+    Step 2: StartMeshSpeedTest(leaf_ap_id, root_ap_id) for each leaf AP
+    Step 3: InsightsService/GetMeshSpeedTestResults(group_id) (skipped in dry-run)
+    """
+    gid = _require_non_empty(group_id, "group_id")
+    root = _require_non_empty(root_ap_id, "root_ap_id")
+    leaves = [_require_non_empty(ap, "leaf_ap_id") for ap in leaf_ap_ids]
+    if not leaves:
+        raise ValueError("At least one leaf_ap_id is required for mesh speed test")
+
+    enable_res = enable_local_speedtest(client, root, wait=wait)
+    leaf_tests = [start_mesh_speedtest_grpc(client, leaf, root, wait=wait) for leaf in leaves]
+    if client.dry_run:
+        return {
+            "dry_run": True,
+            "transport": "grpc",
+            "group_id": gid,
+            "root_ap_id": root,
+            "leaf_ap_ids": leaves,
+            "steps": [enable_res, *leaf_tests],
+        }
+    results = get_mesh_speedtest_results_grpc(client, gid)
+    return {
+        "group_id": gid,
+        "root_ap_id": root,
+        "enable_local_speedtest": enable_res,
+        "mesh_tests": dict(zip(leaves, leaf_tests)),
+        "results": results,
+    }
+
+
+def start_wan_speedtest_grpc(
+    client: GoogleWifiClient,
+    group_id: str,
+    *,
+    wait: bool = False,
+) -> dict[str, Any]:
+    """Start a WAN speed test via NetworkSettingsService/StartWanSpeedTest."""
+    gid = _require_non_empty(group_id, "group_id")
+    # bvtr: #1 string group_id
+    payload = encode_field_string(1, gid)
+    summary = {"group_id": gid}
+    raw = client.grpc_unary(METHOD_START_WAN_SPEEDTEST, payload, is_write=True, summary=summary)
+    return _finalize_op_response(client, raw, wait=wait)
+
+
+def set_bridge_mode(
+    client: GoogleWifiClient,
+    ap_id: str,
+    enabled: bool,
+    *,
+    wait: bool = False,
+) -> dict[str, Any]:
+    """Switch a standalone root AP between Bridge Mode and NAT via UpdateBridgeMode.
+
+    Google Home only permits Bridge Mode on a single standalone router
+    (accessPoints.size() == 1, isGroupRoot == true, Guest Wi-Fi disabled).
+    """
+    aid = _require_non_empty(ap_id, "ap_id")
+    # bvtv: #1 string ap_id, #2 bool is_bridged (true=BRIDGE, false=NAT)
+    payload = encode_field_string(1, aid) + encode_field_bool(2, bool(enabled))
+    summary = {"ap_id": aid, "bridge_mode": bool(enabled), "mode": "bridge" if enabled else "nat"}
+    raw = client.grpc_unary(METHOD_UPDATE_BRIDGE_MODE, payload, is_write=True, summary=summary)
+    return _finalize_op_response(client, raw, wait=wait)
+
+
+def update_mesh_network(
+    client: GoogleWifiClient,
+    group_id: str,
+    *,
+    wait: bool = False,
+) -> dict[str, Any]:
+    """Trigger mesh network configuration update via NetworkSettingsService/UpdateMeshNetwork."""
+    gid = _require_non_empty(group_id, "group_id")
+    # bvuj: #1 string group_id
+    payload = encode_field_string(1, gid)
+    summary = {"group_id": gid}
+    raw = client.grpc_unary(METHOD_UPDATE_MESH_NETWORK, payload, is_write=True, summary=summary)
+    return _finalize_op_response(client, raw, wait=wait)
+
+
+def rename_station(
+    client: GoogleWifiClient,
+    group_id: str,
+    station_id: str,
+    name: str,
+) -> dict[str, Any]:
+    """Rename a connected client device via StationsService/UpdateStationName."""
+    gid = _require_non_empty(group_id, "group_id")
+    sid = _require_non_empty(station_id, "station_id")
+    clean_name = _require_non_empty(name, "name")
+    # bvwk: #1 string group_id, #2 string station_id, #3 string friendly_name
+    payload = (
+        encode_field_string(1, gid)
+        + encode_field_string(2, sid)
+        + encode_field_string(3, clean_name)
+    )
+    summary = {"group_id": gid, "station_id": sid, "name": clean_name}
+    raw = client.grpc_unary(METHOD_UPDATE_STATION_NAME, payload, is_write=True, summary=summary)
+    if isinstance(raw, dict):
+        return raw
+    return {"ok": True, "raw_hex": raw.hex()}

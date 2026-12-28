@@ -1,6 +1,6 @@
 # gwifi (google-wifi-api)
 
-> Cross-platform Python CLI and library for managing Google Wifi and Nest Wifi networks programmatically via Google's cloud Foyer REST and gRPC APIs (`googlehomefoyer-pa.googleapis.com`), without the Google Home mobile app. Supports status/device monitoring, 1d/7d/30d historical bandwidth usage, WAN/mesh/per-device speed tests, reboots, and reverse-engineered Proto3 gRPC calls across `accesspoints.v2`, `home.cloud.fe.app.wifi.*`, and `MeshInteractionService` (`homegraph` scope) for custom DNS, IPv4/IPv6 port forwarding, static DHCP reservations, IPv6, UPnP, LAN/DHCP subnets, WPA3, 160 MHz bandwidth, Primary & Guest Wi-Fi SSID/PSK, privacy/Cloud Services, Family Wi-Fi labels/SafeSearch/timed pause/recurring schedules, PPN exclusions, and firmware OTA status.
+> Cross-platform Python CLI and library for managing Google Wifi and Nest Wifi networks programmatically via Google's cloud Foyer REST/gRPC APIs (`googlehomefoyer-pa.googleapis.com`) and the local router `:8443` `/api/v1/` API — without the Google Home mobile app. Maps **100%** of `NetworkSettingsService` (23/23) and `StationsService` (9/9) RPCs plus `home.cloud.fe.app.wifi.*`, `MeshInteractionService` (`homegraph` scope), and local WAN configuration (DHCP/PPPoE/Static). Supports custom DNS, IPv4/IPv6 port forwarding, static DHCP reservations, device rename, IPv6, UPnP, LAN/DHCP subnets, Bridge Mode, WPA3, 160 MHz bandwidth, Primary & Guest Wi-Fi SSID/PSK, privacy/Cloud Services, Family Wi-Fi labels/SafeSearch/timed pause/recurring schedules, PPN exclusions, firmware OTA status, 1d/7d/30d usage metrics, and WAN/2-step mesh/per-device speed tests.
 
 ## Agent & Quickstart Documentation
 
@@ -13,7 +13,8 @@
 
 - [gwifi/cli.py](gwifi/cli.py): `gwifi` CLI entry point with `--dry-run`, `--wait`, `--json`, `--group`, and `--config` flags.
 - [gwifi/client.py](gwifi/client.py): `GoogleWifiClient` for REST v2 endpoints, gRPC calls, operation polling, and secret redaction.
-- [gwifi/settings.py](gwifi/settings.py): Validated gRPC operations across `accesspoints.v2`, `home.cloud.fe.app.wifi.*`, and `MeshInteractionService` (`set_dns`, `add_port_forward`, `add_exposed_port_ipv6`, `delete_port_forward`, `set_static_ip`, `set_ipv6`, `set_upnp`, `set_lan_addresses`, `set_wpa3`, `set_160mhz_bandwidth`, `set_primary_wifi`, `set_guest_wifi`, `set_guest_psk_visibility`, `get_wifi_psks`, `set_prioritized_station_grpc`, `start_wifiblaster_speedtest`, `get_wifiblaster_results`, `set_data_collection`, `create_station_set`, `update_station_set`, `delete_station_set`, `set_content_filtering`, `set_family_blocking`, `create_blocking_schedule`, `update_blocking_schedule`, `delete_blocking_schedule`, `get_ap_software_status`, `get_group_ota_status`, `reboot_when_update_ready`, `get_historical_usage`, `get_station_historical_usage`, `list_current_pauses`, `get_mesh_speedtest_results_grpc`, `get_ppn`, `update_ppn_station_exclusion_rules`, `mesh_send_command`).
+- [gwifi/local.py](gwifi/local.py): Local router HTTP `:80` / HTTPS `:8443` `/api/v1/` client (`get_local_status`, `set_wan_config`, `resolve_root_ap_local_info`).
+- [gwifi/settings.py](gwifi/settings.py): Validated gRPC operations across `NetworkSettingsService` (23/23), `StationsService` (9/9), `FamilyHubService`, `UtilityService`, `VersionsService`, `InsightsService`, `home.cloud.fe.app.wifi.*`, and `MeshInteractionService` (including `delete_prioritized_station_grpc`, `enable_local_speedtest`, `start_mesh_speedtest_grpc`, `run_mesh_speedtest_grpc`, `start_wan_speedtest_grpc`, `set_bridge_mode`, `update_mesh_network`, `rename_station`).
 - [gwifi/proto_wire.py](gwifi/proto_wire.py): Pure-Python Proto3 wire encoder/decoder and response parsers.
 - [gwifi/auth.py](gwifi/auth.py): `gpsoauth` master-token exchange, short-lived access-token minting, and `~/.config/gwifi/config.json` credential management.
 
@@ -21,4 +22,4 @@
 
 - [scripts/setup_jadx.py](scripts/setup_jadx.py): Downloads portable JADX into `tools/jadx/`.
 - [scripts/extract_apk_schemas.py](scripts/extract_apk_schemas.py): Decompiles Google Home `.apk`/`.apkm` bundles and extracts gRPC/Proto3 service schemas.
-- [tests/](tests/): 35 offline pytest unit tests covering auth, REST/gRPC wire serialization, CLI `--dry-run`, redaction, and APK scanning.
+- [tests/](tests/): 41 offline pytest unit tests covering auth, REST/gRPC wire serialization, local router `/api/v1/` API, CLI `--dry-run`, redaction, and APK scanning.
