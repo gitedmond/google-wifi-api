@@ -804,6 +804,62 @@ def cmd_wan(args: argparse.Namespace) -> int:
     raise ValueError(f"Unknown wan action: {args.wan_action}")
 
 
+def cmd_ui(args: argparse.Namespace) -> int:
+    try:
+        import uvicorn
+        from .web.app import create_app
+    except ImportError as exc:
+        raise GoogleWifiError(
+            'Web UI dependencies are not installed. Run: pip install "gwifi[web]"'
+        ) from exc
+
+    app = create_app(
+        config_path=args.config,
+        group_id=args.group,
+        demo=args.demo,
+        auth_token=args.token,
+    )
+    url = f"http://{args.host}:{args.port}"
+    print(f"Starting gwifi Web Dashboard at {url}")
+    if not args.no_browser:
+        import threading
+        import webbrowser
+
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    uvicorn.run(app, host=args.host, port=args.port)
+    return 0
+
+
+def cmd_desktop(args: argparse.Namespace) -> int:
+    try:
+        from .desktop import launch_desktop
+    except ImportError as exc:
+        raise GoogleWifiError(
+            'Desktop dependencies are not installed. Run: pip install "gwifi[desktop]"'
+        ) from exc
+
+    return launch_desktop(
+        config_path=args.config,
+        group_id=args.group,
+        demo=args.demo,
+        check_only=args.check,
+        check_file=args.check_file,
+    )
+
+
+def cmd_mcp(args: argparse.Namespace) -> int:
+    try:
+        from .mcp_server import create_mcp_server
+    except ImportError as exc:
+        raise GoogleWifiError(
+            'MCP dependencies are not installed. Run: pip install "gwifi[mcp]"'
+        ) from exc
+
+    server = create_mcp_server(config_path=args.config, default_group_id=args.group)
+    server.run(transport=args.transport)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="gwifi",
@@ -1231,6 +1287,29 @@ def build_parser() -> argparse.ArgumentParser:
     p_w_static.add_argument("--gateway", required=True, help="Static WAN gateway IPv4 address")
     p_w_static.add_argument("--dry-run", action="store_true", help="Print redacted request without sending")
     p_w_static.set_defaults(func=cmd_wan)
+
+    p_ui = sub.add_parser("ui", help="Launch the local FastAPI web dashboard (requires gwifi[web])")
+    p_ui.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    p_ui.add_argument("--port", type=int, default=8787, help="Bind port (default: 8787)")
+    p_ui.add_argument("--demo", action="store_true", help="Run with placeholder demo data")
+    p_ui.add_argument("--token", default=None, help="Optional X-GWIFI-Token header required on API calls")
+    p_ui.add_argument("--no-browser", action="store_true", help="Do not open a browser window automatically")
+    p_ui.set_defaults(func=cmd_ui)
+
+    p_desk = sub.add_parser("desktop", help="Launch the standalone desktop window (requires gwifi[desktop])")
+    p_desk.add_argument("--demo", action="store_true", help="Run with placeholder demo data")
+    p_desk.add_argument("--check", action="store_true", help="Boot local backend, verify /api/health, and exit")
+    p_desk.add_argument("--check-file", type=Path, default=None, help="Write /api/health JSON to file and exit")
+    p_desk.set_defaults(func=cmd_desktop)
+
+    p_mcp = sub.add_parser("mcp", help="Run the gwifi MCP server for AI assistants (requires gwifi[mcp])")
+    p_mcp.add_argument(
+        "--transport",
+        choices=["stdio", "streamable-http", "sse"],
+        default="stdio",
+        help="MCP transport protocol (default: stdio)",
+    )
+    p_mcp.set_defaults(func=cmd_mcp)
 
     return parser
 

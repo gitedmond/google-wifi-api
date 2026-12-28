@@ -1,0 +1,15 @@
+services:
+  gwifi-ui:
+    build: .
+    container_name: gwifi-ui
+    restart: unless-stopped
+    ports:
+      - "8787:8787"
+    # Uncomment network_mode: host (and remove ports) if you want the dashboard
+    # to reach your router's local LAN status/WAN API (192.168.86.1:8443).
+    # network_mode: host
+    volumes:
+      - ./config:/root/.config/gwifi
+    environment:
+      # Optional: set a bearer token required on API calls via X-GWIFI-Token header
+      - GWIFI_UI_TOKEN=

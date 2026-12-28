@@ -413,3 +413,11 @@ def test_v040_cli_commands_dry_run(tmp_path: Path, capsys):
         "netmask": "255.255.255.0",
         "gateway": "203.0.113.1",
     }
+
+
+def test_v050_ui_desktop_mcp_help(capsys):
+    for cmd in ("ui", "desktop", "mcp"):
+        with pytest.raises(SystemExit) as exc:
+            main([cmd, "--help"])
+        assert exc.value.code == 0
+        assert cmd in capsys.readouterr().out

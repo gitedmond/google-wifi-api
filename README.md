@@ -1,8 +1,16 @@
-# gwifi — Programmatic CLI & Python API for Google Wifi / Nest Wifi
+# gwifi — Programmatic CLI, Web UI, Desktop App, Home Assistant & MCP for Google Wifi / Nest Wifi
 
-Control and automate **Google Wifi** and **Nest Wifi** routers from **Windows, Linux, macOS, or Proxmox** — without the Google Home mobile app.
+Control and automate **Google Wifi** and **Nest Wifi** routers from **Windows, Linux, macOS, Docker/Proxmox, Home Assistant, or AI agents** — without the Google Home mobile app.
 
-Google Wifi does not provide a desktop app or a writable local web interface (`192.168.86.1/api/v1/status` is read-only). `gwifi` talks directly to Google's cloud Foyer API (`googlehomefoyer-pa.googleapis.com`) using both **REST v2** (monitoring, speed tests, basic controls) and **reverse-engineered Proto3 gRPC** (custom DNS, IPv4/IPv6 port forwarding, static DHCP IP reservations, IPv6, UPnP, LAN/DHCP subnets, and WPA3).
+Google Wifi does not provide a desktop app or a writable local web interface (`192.168.86.1/api/v1/status` is read-only). `gwifi` talks directly to Google's cloud Foyer API (`googlehomefoyer-pa.googleapis.com`) using both **REST v2** and **reverse-engineered Proto3 gRPC** (`NetworkSettingsService` **23/23**, `StationsService` **9/9**), plus the router's local `:8443` `/api/v1/wan-configuration` API.
+
+## Five Ways to Use `gwifi` (`v0.5.0`)
+
+1. **Python CLI & Library (PyPI):** `pip install gwifi` (or `pipx install gwifi`) — automated via GitHub Actions Trusted Publishing (`.github/workflows/publish-pypi.yml`).
+2. **Local Web Dashboard (`gwifi ui` + Docker):** Modern dark-mode router admin portal at `http://127.0.0.1:8787` with guided Google sign-in, live mesh status, device table, usage bars, **Dry-Run Preview** on every form, and optional `GWIFI_UI_TOKEN` protection (`Dockerfile` & `docker-compose.yml`).
+3. **Standalone Desktop App (`gwifi desktop` / `.exe`):** Native `pywebview` window wrapping the local portal (`scripts/build_desktop.py` + multi-OS GitHub Release workflow `.github/workflows/build-desktop.yml`).
+4. **Home Assistant Integration (HACS):** Ready-to-add custom repository (`hacs.json` + `custom_components/gwifi/`) exposing WAN/traffic/firmware sensors, switches (`UPnP`, `IPv6`, `WPA3`, `Guest Wi-Fi`), buttons (reboot, WAN/mesh speed test), device trackers, and services.
+5. **MCP Server (`gwifi mcp` / `gwifi-mcp`):** Plug-and-play tool server for AI assistants where **every write tool defaults to `dry_run=True`**.
 
 > **For AI Agents & Automation Tools:** Read [AGENTS.md](AGENTS.md) for the exact safe operating workflow (discover -> `--dry-run` -> confirm -> `--wait` -> verify), human-in-the-loop auth steps, and structured command reference. A compact index is also available in [llms.txt](llms.txt).
 
@@ -60,16 +68,15 @@ All gRPC write schemas were extracted from Google Home Android `4.42.29.2` and d
 
 ## Installation (Windows, Linux, macOS, Proxmox)
 
-### Install directly from GitHub
+### Install with `pip` / `pipx` (PyPI package `gwifi`)
 ```bash
-# Linux / macOS
-python3 -m venv .venv
-.venv/bin/pip install git+https://github.com/gitedmond/google-wifi-api.git
-
-# Windows (PowerShell)
-python -m venv .venv
-.\.venv\Scripts\pip.exe install git+https://github.com/gitedmond/google-wifi-api.git
+pipx install gwifi                 # CLI only
+pip install "gwifi[web]"           # + Local FastAPI Web Dashboard (`gwifi ui`)
+pip install "gwifi[desktop]"       # + Standalone desktop window (`gwifi desktop`)
+pip install "gwifi[mcp]"           # + MCP server (`gwifi mcp` / `gwifi-mcp`)
+pip install "gwifi[all]"           # Everything
 ```
+*(Until the first PyPI release tag `v0.5.0` finishes publishing via Trusted Publishing, install directly from GitHub with `pip install git+https://github.com/gitedmond/google-wifi-api.git`.)*
 
 ### Or clone and install locally
 ```bash
@@ -217,6 +224,50 @@ preview = settings.set_dns(dry_client, cfg["group_id"], mode="custom", ipv4_serv
 
 ---
 
+## Local Web Dashboard, Docker, Desktop App, Home Assistant & MCP
+
+### Local Web Dashboard (`gwifi ui`) & Docker Compose
+```bash
+gwifi ui --demo                      # Try the UI safely with placeholder data
+gwifi ui                             # Connect to your real Google Wifi (http://127.0.0.1:8787)
+gwifi ui --token "your-secret"       # Optional X-GWIFI-Token header protection
+```
+Run 24/7 on a homelab / Proxmox server with Docker:
+```bash
+docker compose up -d --build
+```
+*(Uncomment `network_mode: host` in `docker-compose.yml` to reach your router's local `:8443` status/WAN API.)*
+
+### Standalone Desktop App (`gwifi desktop` / PyInstaller)
+```bash
+gwifi desktop --demo                 # Native window with placeholder data
+gwifi desktop                        # Native window connected to your account
+python scripts/build_desktop.py      # Build dist/gwifi-desktop(.exe) locally
+```
+Tagged releases automatically build Windows, macOS, and Linux binaries via `.github/workflows/build-desktop.yml`.
+
+### Home Assistant Integration (HACS)
+1. In Home Assistant → **HACS** → **Custom repositories**, add `https://github.com/gitedmond/google-wifi-api` as type **Integration**.
+2. Install **Google Wifi / Nest Wifi (gwifi)** and restart Home Assistant.
+3. Go to **Settings → Devices & Services → Add Integration → Google Wifi / Nest Wifi (gwifi)** and sign in with either a one-time `oauth_token` or an existing `master_token`.
+- **Entities:** Download/Upload Mbps sensors, Connected Devices count, Firmware Version, WAN Online binary sensor, switches (`UPnP`, `IPv6`, `WPA3`, `Guest Wi-Fi`), action buttons (Reboot, WAN Speed Test, Mesh Speed Test), and per-station `device_tracker`.
+- **Services:** `gwifi.pause_device`, `gwifi.prioritize_device`, `gwifi.set_dns`, `gwifi.run_speedtest`, `gwifi.reboot_network`, `gwifi.set_ap_lighting`.
+
+### MCP Server for AI Assistants (`gwifi-mcp` / `gwifi mcp`)
+Every mutating MCP tool **defaults to `dry_run=True`** and redacts secrets:
+```json
+{
+  "mcpServers": {
+    "gwifi": {
+      "command": "gwifi-mcp",
+      "args": ["--transport", "stdio"]
+    }
+  }
+}
+```
+
+---
+
 ## Automated Weekly Reboot on Proxmox / Linux
 
 Once `~/.config/gwifi/config.json` is configured on your Linux host, you can schedule a weekly off-peak mesh reboot via cron (e.g. Sundays at 04:00):
@@ -267,7 +318,7 @@ If a future Google Home Android update changes or adds gRPC RPCs:
 python -m pytest -v
 ```
 
-*(All 41 unit tests run offline using mock fixtures such as `MyHomeWifi` and require no real credentials or network access.)*
+*(All 51 unit tests run offline using mock fixtures such as `MyHomeWifi` and require no real credentials or network access.)*
 
 ---
 

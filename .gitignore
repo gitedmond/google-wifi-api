@@ -14,3 +14,4 @@ dist/
 .env
 *.secret.json
 schemas/extracted_schemas.json
+gwifi-desktop.spec

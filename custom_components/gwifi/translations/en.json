@@ -1,0 +1,31 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect Google Wifi / Nest Wifi",
+        "description": "Sign in using a one-time EmbeddedSetup oauth_token cookie OR an existing gwifi master_token.",
+        "data": {
+          "email": "Google account email (Wi-Fi owner)",
+          "oauth_token": "One-time oauth_token (oauth2_4/...)",
+          "master_token": "Existing master_token (aas_et/..., optional if oauth_token provided)",
+          "android_id": "16-hex Android ID (optional)"
+        }
+      },
+      "select_group": {
+        "title": "Select Google Wifi Network",
+        "description": "Choose which Google Wifi / Nest Wifi group to monitor and control.",
+        "data": {
+          "group_id": "Network Group"
+        }
+      }
+    },
+    "error": {
+      "missing_token": "Provide either oauth_token or master_token.",
+      "cannot_connect": "Unable to authenticate with Google Wifi Foyer API.",
+      "no_groups": "Authenticated, but no Google Wifi groups were found on this account."
+    },
+    "abort": {
+      "already_configured": "This Google Wifi group is already configured."
+    }
+  }
+}

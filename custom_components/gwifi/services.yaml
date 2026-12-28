@@ -1,0 +1,95 @@
+pause_device:
+  name: Pause or resume device
+  description: Pause or resume internet access for a Google Wifi station.
+  fields:
+    station_id:
+      name: Station ID
+      required: true
+      selector:
+        text:
+    paused:
+      name: Paused
+      required: true
+      selector:
+        boolean:
+    duration_minutes:
+      name: Duration (minutes)
+      required: false
+      selector:
+        number:
+          min: 1
+          max: 1440
+
+prioritize_device:
+  name: Prioritize device
+  description: Prioritize a station for 1-6 hours or clear prioritization.
+  fields:
+    station_id:
+      name: Station ID
+      required: false
+      selector:
+        text:
+    hours:
+      name: Hours
+      default: 1
+      selector:
+        number:
+          min: 1
+          max: 6
+    clear:
+      name: Clear prioritization
+      default: false
+      selector:
+        boolean:
+
+set_dns:
+  name: Set DNS configuration
+  description: Update Google Wifi DNS mode and optional custom DNS servers.
+  fields:
+    mode:
+      name: Mode
+      required: true
+      selector:
+        select:
+          options: ["auto", "isp", "custom"]
+    ipv4_servers:
+      name: IPv4 DNS servers
+      required: false
+      selector:
+        object:
+
+run_speedtest:
+  name: Run WAN speed test
+  description: Trigger a WAN speed test on the Google Wifi network.
+
+reboot_network:
+  name: Reboot mesh network
+  description: Reboot the entire Google Wifi / Nest Wifi mesh (or a single AP).
+  fields:
+    ap_id:
+      name: Access Point ID (optional)
+      required: false
+      selector:
+        text:
+
+set_ap_lighting:
+  name: Set access point LED brightness
+  description: Adjust LED intensity (0-100) for a Google Wifi access point.
+  fields:
+    ap_id:
+      name: Access Point ID
+      required: true
+      selector:
+        text:
+    intensity:
+      name: Intensity
+      required: true
+      selector:
+        number:
+          min: 0
+          max: 100
+    automatic:
+      name: Automatic brightness
+      default: false
+      selector:
+        boolean:

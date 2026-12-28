@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gwifi"
-version = "0.4.0"
-description = "Cross-platform Python CLI and REST/gRPC/local client for Google Wifi and Nest Wifi (DNS, port forwarding, static IP, IPv6, UPnP, WPA3, 160 MHz, Wi-Fi/Guest SSID & PSK, Bridge Mode, WAN DHCP/PPPoE/Static, rename device, mesh/WAN speed tests, Family Wi-Fi schedules, usage metrics, PPN, firmware OTA, and MeshInteraction trait commands)"
+version = "0.5.0"
+description = "Cross-platform Python CLI, Web UI, Desktop app, MCP server, and REST/gRPC/local client for Google Wifi and Nest Wifi"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
@@ -26,10 +26,14 @@ keywords = [
     "network-automation",
     "dns",
     "port-forwarding",
+    "mcp",
+    "home-assistant",
+    "fastapi",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
     "Environment :: Console",
+    "Environment :: Web Environment",
     "Intended Audience :: Developers",
     "Intended Audience :: System Administrators",
     "Operating System :: OS Independent",
@@ -49,12 +53,35 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
+web = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+]
+mcp = [
+    "mcp>=1.2.0",
+]
+desktop = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "pywebview>=3.4",
+]
+all = [
+    "fastapi>=0.115.0",
+    "uvicorn>=0.30.0",
+    "mcp>=1.2.0",
+    "pywebview>=3.4",
+]
 dev = [
     "pytest>=8.0.0",
+    "httpx>=0.27.0",
+    "build>=1.2.0",
+    "twine>=5.0.0",
 ]
 
 [project.scripts]
 gwifi = "gwifi.cli:main"
+gwifi-mcp = "gwifi.mcp_server:main"
+gwifi-desktop = "gwifi.desktop:main"
 
 [project.urls]
 Homepage = "https://github.com/gitedmond/google-wifi-api"
@@ -63,3 +90,6 @@ Issues = "https://github.com/gitedmond/google-wifi-api/issues"
 
 [tool.setuptools.packages.find]
 include = ["gwifi*"]
+
+[tool.setuptools.package-data]
+"gwifi.web" = ["static/*"]

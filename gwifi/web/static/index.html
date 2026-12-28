@@ -1,0 +1,334 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>gwifi — Google Wifi Control Panel</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-dot"></div>
+        <div>
+          <div class="brand-title">gwifi</div>
+          <div class="brand-sub" id="version-badge">Google Wifi Portal</div>
+        </div>
+      </div>
+
+      <nav class="nav">
+        <button class="nav-btn active" data-tab="overview">Overview</button>
+        <button class="nav-btn" data-tab="devices">Devices</button>
+        <button class="nav-btn" data-tab="network">Advanced Network</button>
+        <button class="nav-btn" data-tab="wifi">Wi-Fi &amp; Guest</button>
+        <button class="nav-btn" data-tab="family">Family &amp; Privacy</button>
+        <button class="nav-btn" data-tab="system">System &amp; Speed</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="pill" id="mode-pill">Loading...</div>
+        <button class="btn btn-ghost btn-sm" id="btn-refresh">Refresh</button>
+      </div>
+    </aside>
+
+    <main class="content">
+      <header class="topbar">
+        <div>
+          <h1 id="page-title">Overview</h1>
+          <p class="muted" id="page-subtitle">Manage your Google Wifi / Nest Wifi mesh locally without the mobile app.</p>
+        </div>
+        <div class="topbar-actions">
+          <input type="password" id="ui-token-input" class="input hidden" placeholder="X-GWIFI-Token" />
+          <button class="btn btn-ghost" id="btn-open-auth">Sign In</button>
+        </div>
+      </header>
+
+      <!-- Overview -->
+      <section class="tab active" id="tab-overview">
+        <div class="grid-4" id="kpi-grid"></div>
+        <div class="grid-2">
+          <div class="card">
+            <h3>Mesh Access Points</h3>
+            <div id="ap-list" class="stack"></div>
+          </div>
+          <div class="card">
+            <h3>Historical Usage</h3>
+            <div id="usage-bars" class="stack"></div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Active Network Configuration</h3>
+          <div id="config-summary" class="grid-3"></div>
+        </div>
+      </section>
+
+      <!-- Devices -->
+      <section class="tab" id="tab-devices">
+        <div class="card">
+          <div class="card-header">
+            <h3>Connected Devices</h3>
+            <div class="row">
+              <input type="search" id="device-search" class="input" placeholder="Search name, IP, band, ID..." />
+              <label class="check"><input type="checkbox" id="toggle-macs" /> Include MACs</label>
+              <button class="btn btn-ghost btn-sm" id="btn-reload-devices">Reload</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Name</th>
+                  <th>IP Address</th>
+                  <th>Band</th>
+                  <th>Status</th>
+                  <th>Static IP</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+              <tbody id="devices-tbody"></tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      <!-- Advanced Network -->
+      <section class="tab" id="tab-network">
+        <div class="grid-2">
+          <div class="card">
+            <h3>DNS Configuration</h3>
+            <div class="form-grid">
+              <label>Mode
+                <select id="dns-mode" class="input">
+                  <option value="custom">Custom</option>
+                  <option value="auto">Automatic</option>
+                  <option value="isp">ISP</option>
+                </select>
+              </label>
+              <label>IPv4 Servers (comma-separated)
+                <input id="dns-v4" class="input" placeholder="1.1.1.1, 1.0.0.1" />
+              </label>
+              <label>IPv6 Servers (optional)
+                <input id="dns-v6" class="input" placeholder="2606:4700:4700::1111" />
+              </label>
+              <div class="row">
+                <button class="btn btn-ghost" onclick="submitDns(true)">Preview (Dry-Run)</button>
+                <button class="btn btn-primary" onclick="submitDns(false)">Apply DNS</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Protocol &amp; Mode Toggles</h3>
+            <div class="stack">
+              <div class="toggle-row"><span>IPv6</span><div class="row"><button class="btn btn-ghost btn-sm" onclick="submitToggle('ipv6', true, true)">Dry On</button><button class="btn btn-primary btn-sm" onclick="submitToggle('ipv6', true, false)">On</button><button class="btn btn-danger btn-sm" onclick="submitToggle('ipv6', false, false)">Off</button></div></div>
+              <div class="toggle-row"><span>UPnP</span><div class="row"><button class="btn btn-ghost btn-sm" onclick="submitToggle('upnp', true, true)">Dry On</button><button class="btn btn-primary btn-sm" onclick="submitToggle('upnp', true, false)">On</button><button class="btn btn-danger btn-sm" onclick="submitToggle('upnp', false, false)">Off</button></div></div>
+              <div class="toggle-row"><span>WPA3</span><div class="row"><button class="btn btn-ghost btn-sm" onclick="submitToggle('wpa3', true, true)">Dry On</button><button class="btn btn-primary btn-sm" onclick="submitToggle('wpa3', true, false)">On</button><button class="btn btn-danger btn-sm" onclick="submitToggle('wpa3', false, false)">Off</button></div></div>
+              <div class="toggle-row"><span>160 MHz Bandwidth</span><div class="row"><button class="btn btn-ghost btn-sm" onclick="submitToggle('bandwidth_160mhz', true, true)">Dry On</button><button class="btn btn-primary btn-sm" onclick="submitToggle('bandwidth_160mhz', true, false)">On</button><button class="btn btn-danger btn-sm" onclick="submitToggle('bandwidth_160mhz', false, false)">Off</button></div></div>
+              <div class="toggle-row"><span>Bridge Mode (standalone root AP)</span><div class="row"><button class="btn btn-ghost btn-sm" onclick="submitToggle('bridge_mode', true, true)">Dry On</button><button class="btn btn-danger btn-sm" onclick="submitToggle('bridge_mode', true, false)">Bridge</button><button class="btn btn-primary btn-sm" onclick="submitToggle('bridge_mode', false, false)">NAT</button></div></div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Add Port Forward</h3>
+            <div class="form-grid">
+              <label>Target LAN IP (IPv4)
+                <input id="pf-ip" class="input" placeholder="192.168.86.20" />
+              </label>
+              <div class="grid-3">
+                <label>WAN Start<input id="pf-ws" type="number" class="input" placeholder="51820" /></label>
+                <label>WAN End<input id="pf-we" type="number" class="input" placeholder="51820" /></label>
+                <label>LAN Start<input id="pf-ls" type="number" class="input" placeholder="51820" /></label>
+              </div>
+              <label>Protocol
+                <select id="pf-proto" class="input">
+                  <option value="tcp">TCP</option>
+                  <option value="udp">UDP</option>
+                  <option value="both">TCP + UDP</option>
+                </select>
+              </label>
+              <div class="row">
+                <button class="btn btn-ghost" onclick="submitPortForward(true)">Preview (Dry-Run)</button>
+                <button class="btn btn-primary" onclick="submitPortForward(false)">Create Rule</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Local WAN Mode (Router :8443)</h3>
+            <div class="form-grid">
+              <label>Mode
+                <select id="wan-mode" class="input" onchange="toggleWanFields()">
+                  <option value="dhcp">DHCP</option>
+                  <option value="pppoe">PPPoE</option>
+                  <option value="static">Static IPv4</option>
+                </select>
+              </label>
+              <label>Router LAN IP (optional)
+                <input id="wan-router-ip" class="input" placeholder="192.168.86.1" />
+              </label>
+              <div id="wan-pppoe-fields" class="form-grid hidden">
+                <label>PPPoE Username<input id="wan-user" class="input" /></label>
+                <label>PPPoE Password<input id="wan-pass" type="password" class="input" /></label>
+              </div>
+              <div id="wan-static-fields" class="form-grid hidden">
+                <label>WAN IP<input id="wan-ip" class="input" placeholder="203.0.113.10" /></label>
+                <label>Netmask<input id="wan-mask" class="input" placeholder="255.255.255.0" /></label>
+                <label>Gateway<input id="wan-gw" class="input" placeholder="203.0.113.1" /></label>
+              </div>
+              <div class="row">
+                <button class="btn btn-ghost" onclick="submitWan(true)">Preview (Dry-Run)</button>
+                <button class="btn btn-danger" onclick="submitWan(false)">Apply WAN</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <h3>LAN IP &amp; DHCP Pool</h3>
+          <div class="grid-4">
+            <label>Router IP<input id="lan-ip" class="input" placeholder="192.168.86.1" /></label>
+            <label>Netmask<input id="lan-mask" class="input" placeholder="255.255.255.0" /></label>
+            <label>DHCP Start<input id="lan-start" class="input" placeholder="192.168.86.20" /></label>
+            <label>DHCP End<input id="lan-end" class="input" placeholder="192.168.86.250" /></label>
+          </div>
+          <div class="row mt">
+            <button class="btn btn-ghost" onclick="submitLan(true)">Preview (Dry-Run)</button>
+            <button class="btn btn-danger" onclick="submitLan(false)">Apply LAN</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Wi-Fi & Guest -->
+      <section class="tab" id="tab-wifi">
+        <div class="grid-2">
+          <div class="card">
+            <h3>Primary Wi-Fi Network</h3>
+            <p class="muted">Changing SSID or password disconnects all wireless clients until they reconnect.</p>
+            <div class="form-grid">
+              <label>SSID<input id="wifi-ssid" class="input" placeholder="MyHomeWifi" /></label>
+              <label>Password (8–63 ASCII chars)<input id="wifi-psk" type="password" class="input" /></label>
+              <div class="row">
+                <button class="btn btn-ghost" onclick="submitWifi(true)">Preview (Dry-Run)</button>
+                <button class="btn btn-danger" onclick="submitWifi(false)">Update Primary Wi-Fi</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Guest Wi-Fi</h3>
+            <div class="form-grid">
+              <label class="check"><input type="checkbox" id="guest-enabled" /> Enable Guest Wi-Fi</label>
+              <label>Guest SSID<input id="guest-ssid" class="input" placeholder="MyHomeWifi-Guest" /></label>
+              <label>Guest Password (optional)<input id="guest-psk" type="password" class="input" /></label>
+              <label>Shared Station IDs (comma-separated)<input id="guest-shared" class="input" placeholder="st-tv-01" /></label>
+              <div class="row">
+                <button class="btn btn-ghost" onclick="submitGuestWifi(true)">Preview (Dry-Run)</button>
+                <button class="btn btn-primary" onclick="submitGuestWifi(false)">Save Guest Wi-Fi</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Family & Privacy -->
+      <section class="tab" id="tab-family">
+        <div class="grid-2">
+          <div class="card">
+            <h3>Privacy &amp; Telemetry</h3>
+            <div class="form-grid">
+              <label class="check"><input type="checkbox" id="priv-cloud" checked /> Google Wifi Cloud Services</label>
+              <label class="check"><input type="checkbox" id="priv-anon" /> Anonymous Usage Stats</label>
+              <label class="check"><input type="checkbox" id="priv-nlos" /> NLOS / RF Diagnostics</label>
+              <div class="row">
+                <button class="btn btn-ghost" onclick="submitPrivacy(true)">Preview (Dry-Run)</button>
+                <button class="btn btn-primary" onclick="submitPrivacy(false)">Apply Privacy</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>SafeSearch Content Filtering</h3>
+            <div class="form-grid">
+              <label>Label / Station-Set IDs (comma-separated)<input id="ss-labels" class="input" placeholder="lbl-kids-01" /></label>
+              <label class="check"><input type="checkbox" id="ss-enabled" checked /> Enable SafeSearch</label>
+              <label class="check"><input type="checkbox" id="ss-create" /> First-time Policy (Create)</label>
+              <div class="row">
+                <button class="btn btn-ghost" onclick="submitSafeSearch(true)">Preview (Dry-Run)</button>
+                <button class="btn btn-primary" onclick="submitSafeSearch(false)">Apply SafeSearch</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- System & Speed -->
+      <section class="tab" id="tab-system">
+        <div class="grid-2">
+          <div class="card">
+            <h3>Speed Tests</h3>
+            <div class="stack">
+              <div class="row">
+                <button class="btn btn-ghost" onclick="submitSpeedtest('wan', true)">Dry WAN</button>
+                <button class="btn btn-primary" onclick="submitSpeedtest('wan', false)">Run WAN Speed Test</button>
+              </div>
+              <div class="row">
+                <button class="btn btn-ghost" onclick="submitSpeedtest('mesh', true)">Dry Mesh</button>
+                <button class="btn btn-primary" onclick="submitSpeedtest('mesh', false)">Run 2-Step Mesh Test</button>
+              </div>
+              <div id="mesh-results-box" class="muted">No mesh results loaded yet.</div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h3>Reboot &amp; Firmware</h3>
+            <div class="stack">
+              <div id="ota-box" class="muted">Loading OTA status...</div>
+              <div class="row">
+                <button class="btn btn-ghost" onclick="submitReboot(null, true)">Preview Mesh Reboot</button>
+                <button class="btn btn-danger" onclick="submitReboot(null, false)">Reboot Entire Mesh</button>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="card">
+          <h3>Local Router Status (<code>/api/v1/status</code>)</h3>
+          <pre id="local-status-pre" class="code-box">Not loaded.</pre>
+        </div>
+      </section>
+
+      <!-- Output Drawer -->
+      <section class="card output-drawer">
+        <div class="card-header">
+          <h3>Action Output</h3>
+          <button class="btn btn-ghost btn-sm" onclick="clearOutput()">Clear</button>
+        </div>
+        <pre id="action-output" class="code-box">Ready. Use "Preview (Dry-Run)" on any form to inspect the exact payload before applying.</pre>
+      </section>
+    </main>
+  </div>
+
+  <!-- Guided Auth Modal -->
+  <div class="modal hidden" id="auth-modal">
+    <div class="modal-card">
+      <div class="card-header">
+        <h2>Sign In to Google Wifi</h2>
+        <button class="btn btn-ghost btn-sm" id="btn-close-auth">Close</button>
+      </div>
+      <ol class="steps">
+        <li>Open <code>https://accounts.google.com/EmbeddedSetup</code> in your browser.</li>
+        <li>Sign in with the Google account that owns your Wi-Fi network and click <strong>I agree</strong> (the page may hang).</li>
+        <li>Open DevTools → Application → Cookies and copy <code>oauth_token</code> (<code>oauth2_4/...</code>).</li>
+      </ol>
+      <div class="form-grid">
+        <label>Google Account Email<input id="auth-email" class="input" placeholder="you@example.com" /></label>
+        <label>One-Time oauth_token<input id="auth-token" type="password" class="input" placeholder="oauth2_4/..." /></label>
+        <button class="btn btn-primary" id="btn-submit-auth">Exchange &amp; Save Locally</button>
+      </div>
+      <p class="muted small">Credentials are exchanged once and saved locally to <code>~/.config/gwifi/config.json</code>.</p>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

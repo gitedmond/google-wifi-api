@@ -134,6 +134,11 @@ Global flags before the subcommand:
 - `gwifi/auth.py` — `gpsoauth` token exchange, caching, and `~/.config/gwifi/config.json` storage.
 - `gwifi/client.py` — `GoogleWifiClient` (REST v2 + gRPC unary-unary helper + `redact_sensitive`).
 - `gwifi/proto_wire.py` — Zero-dependency Proto3 wire encoder/decoder (no `.proto` compiler required at runtime).
+- `gwifi/web/` — Local FastAPI dashboard (`app.py`, `demo.py`, `static/`) launched via `gwifi ui` or Docker.
+- `gwifi/desktop.py` — Standalone `pywebview` native window launcher (`gwifi desktop` / `gwifi-desktop`).
+- `gwifi/mcp_server.py` — MCP tool server (`gwifi mcp` / `gwifi-mcp`) where every write tool defaults to `dry_run=True`.
+- `custom_components/gwifi/` & `hacs.json` — Home Assistant HACS integration.
+- `.github/workflows/` — CI (`ci.yml`), PyPI Trusted Publishing (`publish-pypi.yml`), and multi-OS desktop release builds (`build-desktop.yml`).
 - `gwifi/local.py` — Local router HTTP `:80` / HTTPS `:8443` `/api/v1/` client (`get_local_status`, `set_wan_config`, `resolve_root_ap_local_info`).
 - `gwifi/settings.py` — Validated gRPC operations extracted from Google Home `4.42.29.2` (`NetworkSettingsService` 23/23, `StationsService` 9/9, `FamilyHubService`, `UtilityService`, `VersionsService`, `InsightsService`, `home.cloud.fe.app.wifi.*`, and `MeshInteractionService`).
 - `gwifi/cli.py` — CLI entry point (`gwifi` / `python -m gwifi`).
@@ -148,4 +153,4 @@ Global flags before the subcommand:
 ```bash
 python -m pytest -v
 ```
-All 41 unit tests run 100% offline using mocked responses and placeholder fixtures (`MyHomeWifi`, `g1`, `grp-42`) with zero network calls.
+All 51 unit tests run 100% offline using mocked responses and placeholder fixtures (`MyHomeWifi`, `g1`, `grp-42`) with zero network calls.

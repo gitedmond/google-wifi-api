@@ -1,6 +1,6 @@
 # gwifi (google-wifi-api)
 
-> Cross-platform Python CLI and library for managing Google Wifi and Nest Wifi networks programmatically via Google's cloud Foyer REST/gRPC APIs (`googlehomefoyer-pa.googleapis.com`) and the local router `:8443` `/api/v1/` API — without the Google Home mobile app. Maps **100%** of `NetworkSettingsService` (23/23) and `StationsService` (9/9) RPCs plus `home.cloud.fe.app.wifi.*`, `MeshInteractionService` (`homegraph` scope), and local WAN configuration (DHCP/PPPoE/Static). Supports custom DNS, IPv4/IPv6 port forwarding, static DHCP reservations, device rename, IPv6, UPnP, LAN/DHCP subnets, Bridge Mode, WPA3, 160 MHz bandwidth, Primary & Guest Wi-Fi SSID/PSK, privacy/Cloud Services, Family Wi-Fi labels/SafeSearch/timed pause/recurring schedules, PPN exclusions, firmware OTA status, 1d/7d/30d usage metrics, and WAN/2-step mesh/per-device speed tests.
+> Cross-platform Python CLI, local FastAPI Web Dashboard, standalone Desktop app, Home Assistant (HACS) integration, and MCP server for managing Google Wifi and Nest Wifi networks programmatically via Google's cloud Foyer REST/gRPC APIs (`googlehomefoyer-pa.googleapis.com`) and the local router `:8443` `/api/v1/` API — without the Google Home mobile app. Maps **100%** of `NetworkSettingsService` (23/23) and `StationsService` (9/9) RPCs plus `home.cloud.fe.app.wifi.*`, `MeshInteractionService` (`homegraph` scope), and local WAN configuration (DHCP/PPPoE/Static).
 
 ## Agent & Quickstart Documentation
 
@@ -14,6 +14,10 @@
 - [gwifi/cli.py](gwifi/cli.py): `gwifi` CLI entry point with `--dry-run`, `--wait`, `--json`, `--group`, and `--config` flags.
 - [gwifi/client.py](gwifi/client.py): `GoogleWifiClient` for REST v2 endpoints, gRPC calls, operation polling, and secret redaction.
 - [gwifi/local.py](gwifi/local.py): Local router HTTP `:80` / HTTPS `:8443` `/api/v1/` client (`get_local_status`, `set_wan_config`, `resolve_root_ap_local_info`).
+- [gwifi/web/app.py](gwifi/web/app.py): Local FastAPI web dashboard & REST API (`gwifi ui`, optional `GWIFI_UI_TOKEN`, `--demo` mode).
+- [gwifi/desktop.py](gwifi/desktop.py): Standalone `pywebview` desktop launcher (`gwifi desktop` / `gwifi-desktop`).
+- [gwifi/mcp_server.py](gwifi/mcp_server.py): MCP server (`gwifi mcp` / `gwifi-mcp`) with 10 read tools and 15 write tools defaulting to `dry_run=True`.
+- [custom_components/gwifi/](custom_components/gwifi/): Home Assistant HACS integration (`manifest.json`, `config_flow.py`, `coordinator.py`, sensors, switches, buttons, `device_tracker`, services).
 - [gwifi/settings.py](gwifi/settings.py): Validated gRPC operations across `NetworkSettingsService` (23/23), `StationsService` (9/9), `FamilyHubService`, `UtilityService`, `VersionsService`, `InsightsService`, `home.cloud.fe.app.wifi.*`, and `MeshInteractionService` (including `delete_prioritized_station_grpc`, `enable_local_speedtest`, `start_mesh_speedtest_grpc`, `run_mesh_speedtest_grpc`, `start_wan_speedtest_grpc`, `set_bridge_mode`, `update_mesh_network`, `rename_station`).
 - [gwifi/proto_wire.py](gwifi/proto_wire.py): Pure-Python Proto3 wire encoder/decoder and response parsers.
 - [gwifi/auth.py](gwifi/auth.py): `gpsoauth` master-token exchange, short-lived access-token minting, and `~/.config/gwifi/config.json` credential management.
@@ -22,4 +26,4 @@
 
 - [scripts/setup_jadx.py](scripts/setup_jadx.py): Downloads portable JADX into `tools/jadx/`.
 - [scripts/extract_apk_schemas.py](scripts/extract_apk_schemas.py): Decompiles Google Home `.apk`/`.apkm` bundles and extracts gRPC/Proto3 service schemas.
-- [tests/](tests/): 41 offline pytest unit tests covering auth, REST/gRPC wire serialization, local router `/api/v1/` API, CLI `--dry-run`, redaction, and APK scanning.
+- [tests/](tests/): 51 offline pytest unit tests covering auth, REST/gRPC wire serialization, local router `/api/v1/` API, Web UI API, MCP server, Desktop launcher, HACS integration validation, CLI `--dry-run`, redaction, and APK scanning.
