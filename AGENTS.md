@@ -1,0 +1,126 @@
+# AGENTS.md — Guide for AI Agents Using `gwifi`
+
+This repository provides `gwifi`, a standalone, cross-platform Python CLI and library for inspecting and configuring **Google Wifi** and **Nest Wifi** mesh networks programmatically via Google's cloud Foyer API (`googlehomefoyer-pa.googleapis.com`) — without needing the Google Home mobile app.
+
+Use this tool when a user asks you to audit, optimize, automate, or change settings on a Google Wifi / Nest Wifi network (DNS, port forwarding, static DHCP reservations, IPv6, UPnP, LAN/DHCP pool, WPA3, WAN speed test, connected device listing, device pause/prioritization, LED brightness, or rebooting).
+
+---
+
+## 1. Quick Setup (Pick One)
+
+### Option A: Direct install into a project virtual environment
+```bash
+# Linux / macOS
+python3 -m venv .venv
+.venv/bin/pip install git+https://github.com/gitedmond/google-wifi-api.git
+
+# Windows (PowerShell)
+python -m venv .venv
+.\.venv\Scripts\pip.exe install git+https://github.com/gitedmond/google-wifi-api.git
+```
+
+### Option B: From a local clone
+```bash
+# Linux / macOS
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/pip install --no-deps -e .
+
+# Windows (PowerShell)
+python -m venv .venv
+.\.venv\Scripts\pip.exe install -r requirements.txt
+.\.venv\Scripts\pip.exe install --no-deps -e .
+```
+
+Smoke-test without credentials:
+```bash
+gwifi --help
+gwifi reboot --dry-run
+```
+
+---
+
+## 2. One-Time Authentication (Human-in-the-Loop Required)
+
+Google Wifi does **not** expose a local write API on `192.168.86.1`. Authentication uses `gpsoauth` against the Google account that owns the Wi-Fi network.
+
+**Agent rules for authentication:**
+1. Check if `~/.config/gwifi/config.json` already exists (e.g., run `gwifi status`). If it works, skip auth.
+2. If not configured, instruct the user to perform the one-time browser step (do **not** attempt to bypass interactive Google login or CAPTCHAs):
+   - Open `https://accounts.google.com/EmbeddedSetup` in their browser.
+   - Sign in with the Google account that owns the Google Wifi / Nest Wifi network and click **I agree** (the page may hang — that is expected).
+   - Open DevTools -> **Application** -> **Cookies** -> copy the `oauth_token` cookie (`oauth2_4/...`).
+   - Run `gwifi auth` (or `python -m gwifi auth`) and paste the token into the hidden prompt.
+3. `gwifi auth` exchanges `oauth_token` for a long-lived `master_token`, auto-discovers the user's `group_id` (and SSID), and stores credentials **outside the repo** at `~/.config/gwifi/config.json`.
+4. **Never** echo, log, transmit, or commit `~/.config/gwifi/config.json`, `master_token`, `oauth_token`, or unredacted Wi-Fi PSKs (`--no-redact`).
+
+---
+
+## 3. Safe Agent Operating Workflow
+
+Follow this sequence whenever modifying a live network:
+
+1. **Discover current state first (read-only):**
+   - `gwifi status` — check WAN IP, online state, node firmware, and uptimes.
+   - `gwifi groups --raw` — inspect full network settings (PSKs, KEKs, and emails are redacted automatically).
+   - `gwifi devices --json` (add `--macs` if MAC addresses are needed) — retrieve exact `stationId` and IPv4 addresses before creating port forwards or static IP reservations.
+2. **Preview every write with `--dry-run`:**
+   - Every write command validates arguments locally (IPv4/IPv6 syntax, port ranges, subnet/DHCP containment) and outputs the exact REST or gRPC payload without making network calls.
+3. **Confirm disruptive changes with the user before running live:**
+   - `dns`, `lan`, `reboot`, `ipv6`, and `port-forward` can briefly interrupt connectivity or change routing for LAN/homelab services (e.g., local DNS servers like AdGuard Home / Pi-hole). Always confirm before executing live.
+4. **Use `--wait` for async gRPC writes:**
+   - Pass `--wait` on `dns`, `port-forward`, `static-ip`, `ipv6`, `upnp`, and `lan` so `gwifi` polls `OperationsService/GetOperation` until `DONE`.
+5. **Verify live after the change:**
+   - Re-run `gwifi status`, `gwifi groups --raw`, or an OS-level check (`nslookup`, `curl`, etc.) to confirm the setting took effect.
+
+---
+
+## 4. Command Reference for Agents
+
+| Intent | Command | Transport | Risk / Notes |
+|---|---|---|---|
+| List networks / dump config | `gwifi groups [--raw]` | REST `GET /v2/groups` | Read-only; secrets redacted by default |
+| Check WAN & mesh nodes | `gwifi status` | REST `GET /v2/groups/{id}/status` | Read-only |
+| List connected devices | `gwifi devices [--macs] [--json]` | REST `GET /v2/groups/{id}/stations` | Read-only; use `--json` for structured parsing |
+| Realtime throughput | `gwifi metrics` | REST `GET /v2/groups/{id}/realtimeMetrics` | Read-only |
+| Run WAN speed test | `gwifi speedtest` | REST `POST .../wanSpeedTest` | Read/diagnostic (~30s; saturates WAN briefly) |
+| Check mesh speed | `gwifi meshtest [--ap <id>]` | REST `POST .../meshSpeedTest` | Note: some topologies return HTTP 400; see `client.get_mesh_speedtest_results()` |
+| Set DNS (Auto / ISP / Custom) | `gwifi dns --mode auto\|isp\|custom [--servers ...] [--wait] [--dry-run]` | gRPC `NetworkSettingsService/UpdateDns` | Disruptive; verify local DNS / homelab first |
+| Add IPv4 port forward | `gwifi port-forward add --ip <ip> --wan-port <p\|a-b> [--lan-port <p>] --proto tcp\|udp\|both [--wait] [--dry-run]` | gRPC `NetworkSettingsService/CreatePortForwarding` | Write; validates LAN IP and port range |
+| Add IPv6 exposed port | `gwifi port-forward add-ipv6 --station <id> --port <p\|a-b> --proto tcp\|udp\|both [--wait] [--dry-run]` | gRPC `NetworkSettingsService/CreateExposedPort` | Write |
+| Delete port forward | `gwifi port-forward delete --station <id> --wan-port <p\|a-b> [--lan-port <p>] --proto tcp\|udp\|both [--ipv6] [--wait] [--dry-run]` | gRPC `NetworkSettingsService/DeleteExposedPort` | Write |
+| Set/remove static DHCP IP | `gwifi static-ip --station <id> (--ip <ip> \| --remove) [--wait] [--dry-run]` | gRPC `StationsService/UpdateStationStaticIp` | Write; get `<id>` from `gwifi devices --json` |
+| Toggle IPv6 | `gwifi ipv6 --on\|--off [--wait] [--dry-run]` | gRPC `NetworkSettingsService/UpdateIpv6Config` | Potentially disruptive |
+| Toggle UPnP | `gwifi upnp --on\|--off [--wait] [--dry-run]` | gRPC `NetworkSettingsService/UpdateUpnpConfig` | Write |
+| Change LAN CIDR / DHCP pool | `gwifi lan --ip <ip> --netmask <mask> --dhcp-start <ip> --dhcp-end <ip> [--wait] [--dry-run]` | gRPC `NetworkSettingsService/UpdateLanAddresses` | High risk — reconnects LAN devices |
+| Toggle WPA3 | `gwifi wpa3 --on\|--off [--dry-run]` | gRPC `NetworkSettingsService/UpdateWpa3` | Older Wi-Fi clients may disconnect |
+| Pause / unpause a device | `gwifi pause <station_id> --on\|--off [--dry-run]` | REST `PUT .../stationBlocking` | Write |
+| Prioritize a device | `gwifi prioritize [<station_id>] [--hours 1..6] [--clear] [--dry-run]` | REST `PUT/DELETE .../prioritizedStation` | Write |
+| Set AP LED brightness | `gwifi lighting <ap_id> --intensity 0..100 [--auto] [--dry-run]` | REST `PUT /v2/accesspoints/{id}/lighting` | Non-disruptive write |
+| Reboot mesh or single AP | `gwifi reboot [--ap <id>] [--dry-run]` | REST + gRPC fallback `UtilityService/RebootGroup` | Drops Wi-Fi & LAN for ~90-120s |
+
+Global flags before the subcommand:
+- `--config <path>` — override `~/.config/gwifi/config.json`
+- `--group <group_id>` — target a specific network when the account owns multiple groups
+
+---
+
+## 5. Architecture & Key Files
+
+- `gwifi/auth.py` — `gpsoauth` token exchange, caching, and `~/.config/gwifi/config.json` storage.
+- `gwifi/client.py` — `GoogleWifiClient` (REST v2 + gRPC unary-unary helper + `redact_sensitive`).
+- `gwifi/proto_wire.py` — Zero-dependency Proto3 wire encoder/decoder (no `.proto` compiler required at runtime).
+- `gwifi/settings.py` — Validated Phase 3 gRPC write operations extracted from Google Home `4.42.29.2`.
+- `gwifi/cli.py` — CLI entry point (`gwifi` / `python -m gwifi`).
+- `schemas/PHASE2_FINDINGS.md` — Exact gRPC service paths, Proto3 field numbers, and enum definitions.
+- `API_AUDIT.md` — Endpoint inventory, auth flow, and REST vs. gRPC findings.
+- `scripts/setup_jadx.py` & `scripts/extract_apk_schemas.py` — Reproducible JADX decompilation and schema scanner if a future Google Home APK adds or changes RPCs.
+
+---
+
+## 6. Verification & Offline Tests
+
+```bash
+python -m pytest -v
+```
+All 30 unit tests run 100% offline using mocked responses and placeholder fixtures (`MyHomeWifi`, `g1`, `grp-42`) with zero network calls.

@@ -1,0 +1,24 @@
+# gwifi (google-wifi-api)
+
+> Cross-platform Python CLI and library for managing Google Wifi and Nest Wifi networks programmatically via Google's cloud Foyer REST and gRPC APIs (`googlehomefoyer-pa.googleapis.com`), without the Google Home mobile app. Supports status/device monitoring, WAN speed tests, reboots, and reverse-engineered Proto3 gRPC writes for custom DNS, IPv4/IPv6 port forwarding, static DHCP reservations, IPv6, UPnP, LAN/DHCP subnets, and WPA3.
+
+## Agent & Quickstart Documentation
+
+- [README.md](README.md): Overview, capabilities matrix, installation, one-time `EmbeddedSetup` OAuth setup, CLI and Python usage, FAQ, and license.
+- [AGENTS.md](AGENTS.md): Step-by-step operating guide for AI agents (safe read -> `--dry-run` -> confirm -> `--wait` -> verify workflow, auth boundaries, and command reference).
+- [API_AUDIT.md](API_AUDIT.md): Authentication mechanics (`gpsoauth`), REST v2 endpoint inventory, and modern gRPC architecture notes.
+- [schemas/PHASE2_FINDINGS.md](schemas/PHASE2_FINDINGS.md): Reverse-engineered gRPC service paths, Proto3 field numbers, and enum values extracted from Google Home Android `4.42.29.2`.
+
+## Source Code
+
+- [gwifi/cli.py](gwifi/cli.py): `gwifi` CLI entry point with `--dry-run`, `--wait`, `--json`, `--group`, and `--config` flags.
+- [gwifi/client.py](gwifi/client.py): `GoogleWifiClient` for REST v2 endpoints, gRPC calls, operation polling, and secret redaction.
+- [gwifi/settings.py](gwifi/settings.py): Validated gRPC write operations (`set_dns`, `add_port_forward`, `add_exposed_port_ipv6`, `delete_port_forward`, `set_static_ip`, `set_ipv6`, `set_upnp`, `set_lan_addresses`, `set_wpa3`).
+- [gwifi/proto_wire.py](gwifi/proto_wire.py): Pure-Python Proto3 wire encoder/decoder and response parsers.
+- [gwifi/auth.py](gwifi/auth.py): `gpsoauth` master-token exchange, short-lived access-token minting, and `~/.config/gwifi/config.json` credential management.
+
+## APK Schema Extraction & Tests
+
+- [scripts/setup_jadx.py](scripts/setup_jadx.py): Downloads portable JADX into `tools/jadx/`.
+- [scripts/extract_apk_schemas.py](scripts/extract_apk_schemas.py): Decompiles Google Home `.apk`/`.apkm` bundles and extracts gRPC/Proto3 service schemas.
+- [tests/](tests/): 30 offline pytest unit tests covering auth, REST/gRPC wire serialization, CLI `--dry-run`, redaction, and APK scanning.

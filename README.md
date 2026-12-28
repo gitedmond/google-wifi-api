@@ -1,93 +1,192 @@
-# gwifi — Google Wifi / Nest Wifi CLI & Schema Extractor
+# gwifi — Programmatic CLI & Python API for Google Wifi / Nest Wifi
 
-Cross-platform Python CLI for Google Wifi / Nest Wifi via `https://googlehomefoyer-pa.googleapis.com/v2` (with gRPC fallback for network reboot), plus a portable JADX pipeline for extracting unmapped write schemas from the Google Home Android APK.
+Control and automate **Google Wifi** and **Nest Wifi** routers from **Windows, Linux, macOS, or Proxmox** — without the Google Home mobile app.
 
-## Setup (Windows & Linux / Proxmox)
+Google Wifi does not provide a desktop app or a writable local web interface (`192.168.86.1/api/v1/status` is read-only). `gwifi` talks directly to Google's cloud Foyer API (`googlehomefoyer-pa.googleapis.com`) using both **REST v2** (monitoring, speed tests, basic controls) and **reverse-engineered Proto3 gRPC** (custom DNS, IPv4/IPv6 port forwarding, static DHCP IP reservations, IPv6, UPnP, LAN/DHCP subnets, and WPA3).
 
-### Windows (PowerShell)
-```powershell
+> **For AI Agents & Automation Tools:** Read [AGENTS.md](AGENTS.md) for the exact safe operating workflow (discover -> `--dry-run` -> confirm -> `--wait` -> verify), human-in-the-loop auth steps, and structured command reference. A compact index is also available in [llms.txt](llms.txt).
+
+---
+
+## Capabilities Matrix
+
+| Feature | CLI Command | Transport & Endpoint / gRPC Method | `--dry-run` |
+|---|---|---|---|
+| List networks & settings | `gwifi groups [--raw] [--no-redact]` | REST `GET /v2/groups` | — |
+| WAN & mesh AP status | `gwifi status` | REST `GET /v2/groups/{id}/status` | — |
+| Connected devices & MACs | `gwifi devices [--macs] [--json]` | REST `GET /v2/groups/{id}/stations` | — |
+| Realtime throughput | `gwifi metrics` | REST `GET /v2/groups/{id}/realtimeMetrics` | — |
+| WAN speed test | `gwifi speedtest` | REST `POST /v2/groups/{id}/wanSpeedTest` | — |
+| Mesh speed test | `gwifi meshtest [--ap <ap_id>]` | REST `POST /v2/accesspoints/{id}/meshSpeedTest` | — |
+| Reboot mesh or single AP | `gwifi reboot [--ap <ap_id>]` | REST + gRPC fallback `UtilityService/RebootGroup` | Yes |
+| Pause / unpause device | `gwifi pause <station_id> --on\|--off` | REST `PUT /v2/groups/{id}/stationBlocking` | Yes |
+| Prioritize device | `gwifi prioritize [<station_id>] [--hours 1..6] [--clear]` | REST `PUT/DELETE /v2/groups/{id}/prioritizedStation` | Yes |
+| AP LED brightness | `gwifi lighting <ap_id> --intensity 0..100 [--auto]` | REST `PUT /v2/accesspoints/{id}/lighting` | Yes |
+| Custom / Auto / ISP DNS | `gwifi dns --mode auto\|isp\|custom [--servers ...]` | gRPC `NetworkSettingsService/UpdateDns` | Yes (`--wait`) |
+| Add IPv4 port forward | `gwifi port-forward add --ip <ip> --wan-port <p> --proto ...` | gRPC `NetworkSettingsService/CreatePortForwarding` | Yes (`--wait`) |
+| Add IPv6 exposed port | `gwifi port-forward add-ipv6 --station <id> --port <p> --proto ...` | gRPC `NetworkSettingsService/CreateExposedPort` | Yes (`--wait`) |
+| Delete port forward | `gwifi port-forward delete --station <id> --wan-port <p> --proto ...` | gRPC `NetworkSettingsService/DeleteExposedPort` | Yes (`--wait`) |
+| Static DHCP reservation | `gwifi static-ip --station <id> (--ip <ip> \| --remove)` | gRPC `StationsService/UpdateStationStaticIp` | Yes (`--wait`) |
+| Enable / disable IPv6 | `gwifi ipv6 --on\|--off` | gRPC `NetworkSettingsService/UpdateIpv6Config` | Yes (`--wait`) |
+| Enable / disable UPnP | `gwifi upnp --on\|--off` | gRPC `NetworkSettingsService/UpdateUpnpConfig` | Yes (`--wait`) |
+| LAN IP / netmask / DHCP pool | `gwifi lan --ip ... --netmask ... --dhcp-start ... --dhcp-end ...` | gRPC `NetworkSettingsService/UpdateLanAddresses` | Yes (`--wait`) |
+| Enable / disable WPA3 | `gwifi wpa3 --on\|--off` | gRPC `NetworkSettingsService/UpdateWpa3` | Yes |
+
+All gRPC write schemas were extracted from Google Home Android `4.42.29.2` and documented in [schemas/PHASE2_FINDINGS.md](schemas/PHASE2_FINDINGS.md) and [API_AUDIT.md](API_AUDIT.md).
+
+---
+
+## Installation (Windows, Linux, macOS, Proxmox)
+
+### Install directly from GitHub
+```bash
+# Linux / macOS
+python3 -m venv .venv
+.venv/bin/pip install git+https://github.com/gitedmond/google-wifi-api.git
+
+# Windows (PowerShell)
 python -m venv .venv
-.\.venv\Scripts\pip.exe install -r requirements.txt
+.\.venv\Scripts\pip.exe install git+https://github.com/gitedmond/google-wifi-api.git
 ```
 
-### Linux / Proxmox (bash)
+### Or clone and install locally
 ```bash
+git clone https://github.com/gitedmond/google-wifi-api.git
+cd google-wifi-api
+
+# Linux / macOS
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+.venv/bin/pip install --no-deps -e .
+
+# Windows (PowerShell)
+python -m venv .venv
+.\.venv\Scripts\pip.exe install -r requirements.txt
+.\.venv\Scripts\pip.exe install --no-deps -e .
 ```
+
+After installation, invoke via `gwifi ...` (inside the venv) or `python -m gwifi ...`.
+
+---
 
 ## One-Time Authentication
 
-Credentials are stored outside the repository at `~/.config/gwifi/config.json` (mode `0600` on POSIX).
+Credentials are stored **outside the repository** at `~/.config/gwifi/config.json` (mode `0600` on POSIX).
 
 ```bash
-python -m gwifi auth
+gwifi auth
 ```
 
 Follow the prompts:
 1. Open `https://accounts.google.com/EmbeddedSetup` in a browser.
-2. Sign in with the Google account that owns the Wi-Fi network and click **I agree** (the page may hang).
-3. In DevTools → **Application** → **Cookies**, copy the `oauth_token` cookie (`oauth2_4/...`).
+2. Sign in with the Google account that owns the Wi-Fi network and click **I agree** (the page may hang — this is normal).
+3. In DevTools -> **Application** -> **Cookies**, copy the `oauth_token` cookie (`oauth2_4/...`).
 4. Paste it into the hidden prompt (or pass `--oauth-token` via a temporary variable).
 
 ### Network / SSID Configuration
 
 No personal Wi-Fi SSID or group ID is hardcoded in `gwifi`:
-- Running `python -m gwifi auth` automatically discovers your Google Wifi network (`group_id` and SSID) and saves the default `group_id` to `~/.config/gwifi/config.json`.
-- If you manage multiple Google Wifi networks (or want to switch networks later), run `python -m gwifi groups` to list your group IDs, then either pass `--group <group_id>` on any command or update `"group_id"` in `~/.config/gwifi/config.json`.
-- Any example IPs in the CLI examples below (such as `192.168.86.x`) and the mock SSID (`MyHomeWifi`) in `tests/test_cli.py` and `tests/test_client.py` are placeholders only—replace the example IPs/station IDs with values from `python -m gwifi devices` for your own network.
+- Running `gwifi auth` automatically discovers your Google Wifi network (`group_id` and SSID) and saves the default `group_id` to `~/.config/gwifi/config.json`.
+- If you manage multiple Google Wifi networks (or want to switch networks later), run `gwifi groups` to list your group IDs, then either pass `--group <group_id>` on any command or update `"group_id"` in `~/.config/gwifi/config.json`.
+- Any example IPs in the CLI examples below (such as `192.168.86.x`) and the mock SSID (`MyHomeWifi`) in `tests/test_cli.py` and `tests/test_client.py` are placeholders only — replace the example IPs and station IDs with values from `gwifi devices --json` for your own network.
+
+---
 
 ## CLI Usage
 
+### Monitoring & Basic Controls (REST v2)
 ```bash
-python -m gwifi groups [--raw] [--no-redact]
-python -m gwifi status
-python -m gwifi devices [--macs] [--json]
-python -m gwifi metrics
-python -m gwifi speedtest
-python -m gwifi meshtest [--ap <ap_id>]
-python -m gwifi reboot [--ap <ap_id>] [--dry-run]
-python -m gwifi pause <station_id> --on|--off [--dry-run]
-python -m gwifi prioritize [<station_id>] [--hours 1..6] [--clear] [--dry-run]
-python -m gwifi lighting <ap_id> --intensity 0..100 [--auto] [--dry-run]
+gwifi groups [--raw] [--no-redact]
+gwifi status
+gwifi devices [--macs] [--json]
+gwifi metrics
+gwifi speedtest
+gwifi meshtest [--ap <ap_id>]
+gwifi reboot [--ap <ap_id>] [--dry-run]
+gwifi pause <station_id> --on|--off [--dry-run]
+gwifi prioritize [<station_id>] [--hours 1..6] [--clear] [--dry-run]
+gwifi lighting <ap_id> --intensity 0..100 [--auto] [--dry-run]
 ```
 
-### Phase 3 gRPC Write Settings (Extracted from Google Home `4.42.29.2`)
+### Network Settings (Proto3 gRPC on `googlehomefoyer-pa.googleapis.com:443`)
 
-All settings below talk directly to `googlehomefoyer-pa.googleapis.com:443` via gRPC Proto3 (see `schemas/PHASE2_FINDINGS.md`). Every command validates inputs locally and supports `--dry-run` (and `--wait` where an async operation ID is returned).
+Every write command validates inputs locally and supports `--dry-run` (prints the exact decoded request + wire hex without calling Google) and `--wait` (polls `OperationsService/GetOperation` until `DONE`).
 
 ```bash
-python -m gwifi dns --mode auto|isp|custom [--servers 192.168.86.53 ...] [--ipv6-servers ...] [--dry-run] [--wait]
-python -m gwifi port-forward add --ip 192.168.86.51 --wan-port 51820 [--lan-port 51820] --proto udp|tcp|both [--dry-run] [--wait]
-python -m gwifi port-forward add-ipv6 --station <station_id> --port 51820 --proto udp|tcp|both [--dry-run] [--wait]
-python -m gwifi port-forward delete --station <station_id> --wan-port 51820 [--lan-port 51820] --proto udp|tcp|both [--ipv6] [--dry-run] [--wait]
-python -m gwifi static-ip --station <station_id> (--ip 192.168.86.51 | --remove) [--dry-run] [--wait]
-python -m gwifi ipv6 --on|--off [--dry-run] [--wait]
-python -m gwifi upnp --on|--off [--dry-run] [--wait]
-python -m gwifi lan --ip 192.168.86.1 --netmask 255.255.255.0 --dhcp-start 192.168.86.20 --dhcp-end 192.168.86.250 [--dry-run] [--wait]
-python -m gwifi wpa3 --on|--off [--dry-run]
+# Point Google Wifi DNS to a local AdGuard Home / Pi-hole or 1.1.1.1
+gwifi dns --mode custom --servers 192.168.86.53 --dry-run
+gwifi dns --mode custom --servers 192.168.86.53 --wait
+
+# Port forwarding (IPv4 and IPv6)
+gwifi port-forward add --ip 192.168.86.51 --wan-port 51820 --lan-port 51820 --proto udp --wait
+gwifi port-forward add-ipv6 --station <station_id> --port 51820 --proto udp --wait
+gwifi port-forward delete --station <station_id> --wan-port 51820 --proto udp --wait
+
+# Static DHCP reservation, IPv6, UPnP, LAN CIDR, WPA3
+gwifi static-ip --station <station_id> --ip 192.168.86.51 --wait
+gwifi static-ip --station <station_id> --remove --wait
+gwifi ipv6 --on|--off --wait
+gwifi upnp --on|--off --wait
+gwifi lan --ip 192.168.86.1 --netmask 255.255.255.0 --dhcp-start 192.168.86.20 --dhcp-end 192.168.86.250 --wait
+gwifi wpa3 --on|--off
 ```
+
+### Python Library Usage
+
+```python
+from gwifi import GoogleWifiClient, settings
+from gwifi.auth import load_config
+
+cfg = load_config()
+client = GoogleWifiClient(cfg["email"], cfg["master_token"], cfg["android_id"])
+
+status = client.get_status(cfg["group_id"])
+stations = client.get_stations(cfg["group_id"])
+
+# Preview a gRPC write safely with dry_run=True
+dry_client = GoogleWifiClient(cfg["email"], cfg["master_token"], cfg["android_id"], dry_run=True)
+preview = settings.set_dns(dry_client, cfg["group_id"], mode="custom", ipv4_servers=["1.1.1.1", "1.0.0.1"])
+```
+
+---
 
 ## Automated Weekly Reboot on Proxmox / Linux
 
-Once `~/.config/gwifi/config.json` is configured on your Linux host, you can run a weekly off-peak reboot via cron (e.g. Sundays at 04:00):
+Once `~/.config/gwifi/config.json` is configured on your Linux host, you can schedule a weekly off-peak mesh reboot via cron (e.g. Sundays at 04:00):
 
 ```cron
-0 4 * * 0 /path/to/google-wifi-api/.venv/bin/python -m gwifi reboot >> /var/log/gwifi-reboot.log 2>&1
+0 4 * * 0 /path/to/google-wifi-api/.venv/bin/gwifi reboot >> /var/log/gwifi-reboot.log 2>&1
 ```
 
-## Phase 2: APK Schema Extraction (DNS, Port Forwarding, Static IP, IPv6, UPnP)
+---
+
+## Re-Extracting Schemas from Newer Google Home APKs
+
+If a future Google Home Android update changes or adds gRPC RPCs:
 
 1. Install portable JADX `1.5.7` into `tools/jadx/` (requires Java 17+):
    ```bash
    python scripts/setup_jadx.py
    ```
-2. Place the **Google Home APK** (`com.google.android.apps.chromecast.app`, `.apk` / `.apkm` / `.xapk`) — and optionally the legacy Google Wifi APK (`com.google.android.apps.access.wifi.consumer`) — into `apk/`.
+2. Place the **Google Home APK** (`com.google.android.apps.chromecast.app`, `.apk` / `.apkm` / `.xapk`) into `apk/`.
 3. Run:
    ```bash
    python scripts/extract_apk_schemas.py
    ```
    Extracted evidence is saved locally to `schemas/extracted_schemas.json` (gitignored so local paths and raw APK scan dumps are not committed).
+
+---
+
+## FAQ
+
+- **Why do older Google Wifi Python libraries fail when changing DNS, port forwarding, or static IPs?**
+  Modern Google Home app releases (`4.42.x`) moved write settings off REST `/v2/groups/...` endpoints onto Proto3 gRPC services (`NetworkSettingsService`, `StationsService`, `UtilityService`, `OperationsService`) at `googlehomefoyer-pa.googleapis.com:443`. `gwifi` implements those gRPC methods directly using a pure-Python Proto3 wire encoder (`gwifi/proto_wire.py`).
+- **Does this work without an Android phone or root?**
+  Yes. One-time auth only requires a desktop browser (`EmbeddedSetup`). Schema re-extraction uses static JADX decompilation on a desktop OS.
+- **Are Wi-Fi passwords and tokens safe in CLI output?**
+  Yes. `gwifi groups --raw` redacts `privatePsk`, `guestPsk`, mesh KEKs, tokens, and manager emails by default.
+
+---
 
 ## Running Offline Tests
 
@@ -95,7 +194,9 @@ Once `~/.config/gwifi/config.json` is configured on your Linux host, you can run
 python -m pytest -v
 ```
 
-*(Tests run fully offline using mock fixtures such as the placeholder SSID `MyHomeWifi` and require no real credentials or network access.)*
+*(All 30 unit tests run offline using mock fixtures such as `MyHomeWifi` and require no real credentials or network access.)*
+
+---
 
 ## License
 
