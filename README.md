@@ -20,7 +20,7 @@ Google Wifi does not provide a desktop app or a writable local web interface (`1
 | Mesh speed test | `gwifi meshtest [--ap <ap_id>]` | REST `POST /v2/accesspoints/{id}/meshSpeedTest` | — |
 | Reboot mesh or single AP | `gwifi reboot [--ap <ap_id>]` | REST + gRPC fallback `UtilityService/RebootGroup` | Yes |
 | Pause / unpause device | `gwifi pause <station_id> --on\|--off` | REST `PUT /v2/groups/{id}/stationBlocking` | Yes |
-| Prioritize device | `gwifi prioritize [<station_id>] [--hours 1..6] [--clear]` | REST `PUT/DELETE /v2/groups/{id}/prioritizedStation` | Yes |
+| Prioritize device | `gwifi prioritize [<station_id>] [--hours 1..6] [--grpc] [--clear]` | REST `PUT/DELETE` or gRPC `UpdatePrioritizedStation` | Yes |
 | AP LED brightness | `gwifi lighting <ap_id> --intensity 0..100 [--auto]` | REST `PUT /v2/accesspoints/{id}/lighting` | Yes |
 | Custom / Auto / ISP DNS | `gwifi dns --mode auto\|isp\|custom [--servers ...]` | gRPC `NetworkSettingsService/UpdateDns` | Yes (`--wait`) |
 | Add IPv4 port forward | `gwifi port-forward add --ip <ip> --wan-port <p> --proto ...` | gRPC `NetworkSettingsService/CreatePortForwarding` | Yes (`--wait`) |
@@ -31,6 +31,17 @@ Google Wifi does not provide a desktop app or a writable local web interface (`1
 | Enable / disable UPnP | `gwifi upnp --on\|--off` | gRPC `NetworkSettingsService/UpdateUpnpConfig` | Yes (`--wait`) |
 | LAN IP / netmask / DHCP pool | `gwifi lan --ip ... --netmask ... --dhcp-start ... --dhcp-end ...` | gRPC `NetworkSettingsService/UpdateLanAddresses` | Yes (`--wait`) |
 | Enable / disable WPA3 | `gwifi wpa3 --on\|--off` | gRPC `NetworkSettingsService/UpdateWpa3` | Yes |
+| 160 MHz 5 GHz bandwidth | `gwifi bandwidth-160mhz --on\|--off` | gRPC `NetworkSettingsService/UpdateSpectrumConfig` | Yes |
+| Primary Wi-Fi SSID & PSK | `gwifi wifi --ssid <name> [--psk <pass>]` | gRPC `NetworkSettingsService/UpdatePrimaryWirelessConfig` | Yes (`--wait`) |
+| Guest Wi-Fi & shared devices | `gwifi guest-wifi set --on\|--off [--ssid ...] [--psk ...] [--share-stations ...]` | gRPC `NetworkSettingsService/UpdateGuestWirelessConfig` | Yes (`--wait`) |
+| Guest PSK display visibility | `gwifi guest-wifi psk-visibility --show\|--hide` | gRPC `NetworkSettingsService/UpdateGuestNetworkPskVisibility` | Yes |
+| Read Wi-Fi passwords | `gwifi psks [--no-redact]` | gRPC `CreateOperationForGetPsks` + `GetPsks` | Yes |
+| Per-device Wi-Fi speed test | `gwifi device-speedtest run\|results` | gRPC `StartWifiblasterSpeedTest` + `GetWifiblasterSpeedTestResults` | Yes (`--wait`) |
+| Cloud Services & privacy | `gwifi privacy [--cloud-services on\|off] [--anonymous-stats on\|off] [--nlos-stats on\|off]` | gRPC `UtilityService/UpdateDataCollection` | Yes (`--wait`) |
+| Family Wi-Fi labels (groups) | `gwifi labels create\|update\|delete` | gRPC `StationsService/{Create,Update,Delete}StationSet` | Yes (`--wait`) |
+| Family Wi-Fi SafeSearch | `gwifi safe-search --labels <id...> --on\|--off [--create]` | gRPC `FamilyHubService/{Create,Update}ContentFilteringPolicies` | Yes |
+| Group / timed pause | `gwifi family-pause --on\|--off [--stations ...] [--labels ...] [--minutes N]` | gRPC `FamilyHubService/UpdateStationBlocking` | Yes (`--wait`) |
+| Firmware update status / reboot | `gwifi firmware status --ap <id>` / `reboot-when-ready` | gRPC `GetApSoftwareStatus` / `RebootGroupWhenUpdateReady` | Yes |
 
 All gRPC write schemas were extracted from Google Home Android `4.42.29.2` and documented in [schemas/PHASE2_FINDINGS.md](schemas/PHASE2_FINDINGS.md) and [API_AUDIT.md](API_AUDIT.md).
 
@@ -122,13 +133,34 @@ gwifi port-forward add --ip 192.168.86.51 --wan-port 51820 --lan-port 51820 --pr
 gwifi port-forward add-ipv6 --station <station_id> --port 51820 --proto udp --wait
 gwifi port-forward delete --station <station_id> --wan-port 51820 --proto udp --wait
 
-# Static DHCP reservation, IPv6, UPnP, LAN CIDR, WPA3
+# Static DHCP reservation, IPv6, UPnP, LAN CIDR, WPA3, 160 MHz channel width
 gwifi static-ip --station <station_id> --ip 192.168.86.51 --wait
 gwifi static-ip --station <station_id> --remove --wait
 gwifi ipv6 --on|--off --wait
 gwifi upnp --on|--off --wait
 gwifi lan --ip 192.168.86.1 --netmask 255.255.255.0 --dhcp-start 192.168.86.20 --dhcp-end 192.168.86.250 --wait
 gwifi wpa3 --on|--off
+gwifi bandwidth-160mhz --on|--off
+
+# Primary Wi-Fi, Guest Wi-Fi, and Wi-Fi passwords (redacted by default)
+gwifi wifi --ssid "MyHomeWifi" --wait            # prompts hidden for PSK (or pass --psk)
+gwifi guest-wifi set --on --ssid "MyHomeWifi-Guest" --psk "guestpass123" --share-stations <station_id> --wait
+gwifi guest-wifi psk-visibility --show|--hide
+gwifi psks [--no-redact]
+
+# Per-device Wi-Fi speed test (Wifiblaster) & firmware status
+gwifi device-speedtest run --stations <station_id> --wait
+gwifi device-speedtest results [--all]
+gwifi firmware status --ap <ap_id>
+gwifi firmware reboot-when-ready
+
+# Privacy / Cloud Services & Family Wi-Fi (labels, SafeSearch, group/timed pause)
+gwifi privacy --cloud-services on --anonymous-stats off --wait
+gwifi labels create --name "Kids" --stations <station_id>
+gwifi labels update --id <set_id> --name "Kids Devices" --stations <st1> <st2> --wait
+gwifi labels delete --id <set_id> --wait
+gwifi safe-search --labels <set_id> --on|--off [--create]
+gwifi family-pause --on --labels <set_id> --minutes 60 --wait
 ```
 
 ### Python Library Usage
@@ -184,7 +216,9 @@ If a future Google Home Android update changes or adds gRPC RPCs:
 - **Does this work without an Android phone or root?**
   Yes. One-time auth only requires a desktop browser (`EmbeddedSetup`). Schema re-extraction uses static JADX decompilation on a desktop OS.
 - **Are Wi-Fi passwords and tokens safe in CLI output?**
-  Yes. `gwifi groups --raw` redacts `privatePsk`, `guestPsk`, mesh KEKs, tokens, and manager emails by default.
+  Yes. `gwifi groups --raw` and `gwifi psks` redact Wi-Fi PSKs, mesh KEKs, tokens, and manager emails by default, and `gwifi wifi` / `gwifi guest-wifi` also redact `psk` and `payload_hex` during `--dry-run`.
+- **What about Bridge Mode and WAN mode (PPPoE / Static WAN)?**
+  Static analysis of Google Home `4.42.29.2` (`NetworkModeUpdateWorker.java` / `WanSettingsView.java`) confirmed those settings are initiated locally over LAN/BLE rather than via a cloud Foyer write RPC (since switching them interrupts cloud connectivity).
 
 ---
 
@@ -194,7 +228,7 @@ If a future Google Home Android update changes or adds gRPC RPCs:
 python -m pytest -v
 ```
 
-*(All 30 unit tests run offline using mock fixtures such as `MyHomeWifi` and require no real credentials or network access.)*
+*(All 34 unit tests run offline using mock fixtures such as `MyHomeWifi` and require no real credentials or network access.)*
 
 ---
 

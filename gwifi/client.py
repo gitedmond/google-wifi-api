@@ -287,7 +287,7 @@ class GoogleWifiClient:
         _tried_fallback_service: bool = False,
     ) -> bytes | dict[str, Any]:
         """Execute a raw unary gRPC call against googlehomefoyer-pa.googleapis.com:443."""
-        if self.dry_run and is_write:
+        if self.dry_run:
             return {
                 "dry_run": True,
                 "transport": "grpc",

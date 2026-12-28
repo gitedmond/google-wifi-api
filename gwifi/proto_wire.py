@@ -57,6 +57,23 @@ def encode_repeated_string(field_num: int, values: list[str]) -> bytes:
     return bytes(out)
 
 
+def encode_bool_value(value: bool) -> bytes:
+    """Encode google.protobuf.BoolValue (#1 bool value)."""
+    return encode_field_bool(1, bool(value))
+
+
+def encode_field_mask(paths: list[str]) -> bytes:
+    """Encode google.protobuf.FieldMask (#1 repeated string paths)."""
+    return encode_repeated_string(1, paths)
+
+
+def encode_timestamp(seconds: int, nanos: int = 0) -> bytes:
+    """Encode google.protobuf.Timestamp (#1 int64 seconds, #2 int32 nanos)."""
+    if seconds < 0 or nanos < 0:
+        raise ValueError("Timestamp seconds and nanos must be non-negative")
+    return encode_field_varint(1, int(seconds)) + encode_field_varint(2, int(nanos))
+
+
 def _decode_varint(data: bytes, offset: int) -> tuple[int, int]:
     result = 0
     shift = 0
@@ -154,3 +171,100 @@ def parse_lan_addresses_response(resp_bytes: bytes) -> dict[str, Any]:
                 "raw_hex": resp_bytes.hex(),
             }
     return {"ok": True, "operation_id": "", "operation_state_code": 0, "raw_hex": resp_bytes.hex()}
+
+
+def decode_timestamp(ts_bytes: bytes) -> dict[str, int]:
+    """Decode google.protobuf.Timestamp (#1 int64 seconds, #2 int32 nanos)."""
+    seconds = 0
+    nanos = 0
+    for fnum, wtype, val in decode_fields(ts_bytes):
+        if fnum == 1 and wtype == 0 and isinstance(val, int):
+            seconds = val
+        elif fnum == 2 and wtype == 0 and isinstance(val, int):
+            nanos = val
+    return {"seconds": seconds, "nanos": nanos}
+
+
+def parse_psks_response(resp_bytes: bytes, *, redact: bool = True) -> dict[str, Any]:
+    """Parse GetPsks response (bvto: #1 primary_psk, #2 guest_psk, #3 status_code)."""
+    primary = ""
+    guest = ""
+    status_code = 0
+    for fnum, wtype, val in decode_fields(resp_bytes):
+        if fnum == 1 and wtype == 2 and isinstance(val, bytes):
+            primary = val.decode("utf-8", errors="replace")
+        elif fnum == 2 and wtype == 2 and isinstance(val, bytes):
+            guest = val.decode("utf-8", errors="replace")
+        elif fnum == 3 and wtype == 0 and isinstance(val, int):
+            status_code = val
+    return {
+        "primary_psk": "<REDACTED>" if (redact and primary) else primary,
+        "guest_psk": "<REDACTED>" if (redact and guest) else guest,
+        "has_primary_psk": bool(primary),
+        "has_guest_psk": bool(guest),
+        "status_code": status_code,
+        "redacted": bool(redact),
+    }
+
+
+def parse_station_set_response(resp_bytes: bytes) -> dict[str, Any]:
+    """Parse CreateStationSet response (bvwa: #1 bvvt {#1 id, #2 name, #3 repeated bvvu{#1 station_id}})."""
+    set_id = ""
+    name = ""
+    members: list[str] = []
+    for fnum, wtype, val in decode_fields(resp_bytes):
+        if fnum == 1 and wtype == 2 and isinstance(val, bytes):
+            for sf, sw, sv in decode_fields(val):
+                if sf == 1 and sw == 2 and isinstance(sv, bytes):
+                    set_id = sv.decode("utf-8", errors="replace")
+                elif sf == 2 and sw == 2 and isinstance(sv, bytes):
+                    name = sv.decode("utf-8", errors="replace")
+                elif sf == 3 and sw == 2 and isinstance(sv, bytes):
+                    for mf, mw, mv in decode_fields(sv):
+                        if mf == 1 and mw == 2 and isinstance(mv, bytes):
+                            members.append(mv.decode("utf-8", errors="replace"))
+    return {
+        "id": set_id,
+        "name": name,
+        "station_ids": members,
+        "raw_hex": resp_bytes.hex(),
+    }
+
+
+def parse_wifiblaster_results_response(resp_bytes: bytes) -> dict[str, Any]:
+    """Parse GetWifiblasterSpeedTestResults response (bvsp: #1 repeated bvsv)."""
+    results: list[dict[str, Any]] = []
+    for fnum, wtype, val in decode_fields(resp_bytes):
+        if fnum == 1 and wtype == 2 and isinstance(val, bytes):
+            ts: dict[str, int] = {"seconds": 0, "nanos": 0}
+            ap_id = ""
+            station_id = ""
+            throughput_bps = 0
+            for rf, rw, rv in decode_fields(val):
+                if rf == 1 and rw == 2 and isinstance(rv, bytes):
+                    ts = decode_timestamp(rv)
+                elif rf == 2 and rw == 2 and isinstance(rv, bytes):
+                    ap_id = rv.decode("utf-8", errors="replace")
+                elif rf == 3 and rw == 2 and isinstance(rv, bytes):
+                    station_id = rv.decode("utf-8", errors="replace")
+                elif rf == 4 and rw == 0 and isinstance(rv, int):
+                    throughput_bps = rv
+            results.append(
+                {
+                    "timestamp": ts,
+                    "ap_id": ap_id,
+                    "station_id": station_id,
+                    "throughput_bps": throughput_bps,
+                    "throughput_mbps": round(throughput_bps / 1_000_000, 2) if throughput_bps else 0.0,
+                }
+            )
+    return {"results": results, "count": len(results)}
+
+
+def parse_ap_software_status_response(resp_bytes: bytes) -> dict[str, Any]:
+    """Parse GetApSoftwareStatus response (bvxa: #1 bool update_available)."""
+    update_ready = False
+    for fnum, wtype, val in decode_fields(resp_bytes):
+        if fnum == 1 and wtype == 0 and isinstance(val, int):
+            update_ready = bool(val)
+    return {"update_ready": update_ready, "raw_hex": resp_bytes.hex()}

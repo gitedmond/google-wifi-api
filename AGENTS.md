@@ -94,10 +94,23 @@ Follow this sequence whenever modifying a live network:
 | Toggle UPnP | `gwifi upnp --on\|--off [--wait] [--dry-run]` | gRPC `NetworkSettingsService/UpdateUpnpConfig` | Write |
 | Change LAN CIDR / DHCP pool | `gwifi lan --ip <ip> --netmask <mask> --dhcp-start <ip> --dhcp-end <ip> [--wait] [--dry-run]` | gRPC `NetworkSettingsService/UpdateLanAddresses` | High risk — reconnects LAN devices |
 | Toggle WPA3 | `gwifi wpa3 --on\|--off [--dry-run]` | gRPC `NetworkSettingsService/UpdateWpa3` | Older Wi-Fi clients may disconnect |
+| Toggle 160 MHz channel width | `gwifi bandwidth-160mhz --on\|--off [--dry-run]` | gRPC `NetworkSettingsService/UpdateSpectrumConfig` | 5 GHz Wi-Fi briefly resets |
+| Change primary Wi-Fi SSID/PSK | `gwifi wifi --ssid <name> [--psk <pass>] [--wait] [--dry-run]` | gRPC `NetworkSettingsService/UpdatePrimaryWirelessConfig` | High risk — disconnects all Wi-Fi clients; PSK redacted in `--dry-run` |
+| Configure Guest Wi-Fi | `gwifi guest-wifi set --on\|--off [--ssid ...] [--psk ...] [--share-stations ...] [--wait] [--dry-run]` | gRPC `NetworkSettingsService/UpdateGuestWirelessConfig` | Write; PSK redacted in `--dry-run` |
+| Guest PSK display visibility | `gwifi guest-wifi psk-visibility --show\|--hide [--dry-run]` | gRPC `NetworkSettingsService/UpdateGuestNetworkPskVisibility` | Non-disruptive write |
+| Retrieve Wi-Fi PSKs | `gwifi psks [--no-redact] [--dry-run]` | gRPC `CreateOperationForGetPsks` + `GetPsks` | Read; redacted by default — never print plaintext unless user explicitly asks |
+| Per-device Wi-Fi speed test | `gwifi device-speedtest run --stations <id...> [--wait]` / `results [--all]` | gRPC `StartWifiblasterSpeedTest` + `GetWifiblasterSpeedTestResults` | Diagnostic |
+| Cloud Services / telemetry opt-ins | `gwifi privacy [--cloud-services on\|off] [--anonymous-stats on\|off] [--nlos-stats on\|off] [--wait] [--dry-run]` | gRPC `UtilityService/UpdateDataCollection` | Write; disabling Cloud Services turns off cloud analytics |
+| Family Wi-Fi labels (device groups) | `gwifi labels create\|update\|delete ...` | gRPC `StationsService/{Create,Update,Delete}StationSet` | Write |
+| Family Wi-Fi SafeSearch filter | `gwifi safe-search --labels <id...> --on\|--off [--create] [--dry-run]` | gRPC `FamilyHubService/{Create,Update}ContentFilteringPolicies` | Write |
+| Group / timed pause | `gwifi family-pause --on\|--off [--stations ...] [--labels ...] [--minutes N] [--wait] [--dry-run]` | gRPC `FamilyHubService/UpdateStationBlocking` | Write |
+| Firmware update status / reboot | `gwifi firmware status --ap <id>` / `reboot-when-ready` | gRPC `GetApSoftwareStatus` / `RebootGroupWhenUpdateReady` | Read / scheduled reboot |
 | Pause / unpause a device | `gwifi pause <station_id> --on\|--off [--dry-run]` | REST `PUT .../stationBlocking` | Write |
-| Prioritize a device | `gwifi prioritize [<station_id>] [--hours 1..6] [--clear] [--dry-run]` | REST `PUT/DELETE .../prioritizedStation` | Write |
+| Prioritize a device | `gwifi prioritize [<station_id>] [--hours 1..6] [--grpc] [--clear] [--dry-run]` | REST `PUT/DELETE` or gRPC `UpdatePrioritizedStation` | Write |
 | Set AP LED brightness | `gwifi lighting <ap_id> --intensity 0..100 [--auto] [--dry-run]` | REST `PUT /v2/accesspoints/{id}/lighting` | Non-disruptive write |
 | Reboot mesh or single AP | `gwifi reboot [--ap <id>] [--dry-run]` | REST + gRPC fallback `UtilityService/RebootGroup` | Drops Wi-Fi & LAN for ~90-120s |
+
+**Not cloud-configurable:** Bridge Mode (`network_mode`) and WAN connection type (DHCP / Static WAN / PPPoE) are initiated locally over LAN/BLE in the Google Home app and have no cloud write RPC.
 
 Global flags before the subcommand:
 - `--config <path>` — override `~/.config/gwifi/config.json`
@@ -123,4 +136,4 @@ Global flags before the subcommand:
 ```bash
 python -m pytest -v
 ```
-All 30 unit tests run 100% offline using mocked responses and placeholder fixtures (`MyHomeWifi`, `g1`, `grp-42`) with zero network calls.
+All 34 unit tests run 100% offline using mocked responses and placeholder fixtures (`MyHomeWifi`, `g1`, `grp-42`) with zero network calls.

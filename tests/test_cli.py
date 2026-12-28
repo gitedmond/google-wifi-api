@@ -166,3 +166,78 @@ def test_phase3_grpc_commands_dry_run(tmp_path: Path, capsys):
 
     assert main(base + ["wpa3", "--on", "--dry-run"]) == 0
     assert json.loads(capsys.readouterr().out)["method"].endswith("/UpdateWpa3")
+
+
+def test_extended_grpc_commands_dry_run(tmp_path: Path, capsys):
+    missing_cfg = tmp_path / "missing.json"
+    base = ["--config", str(missing_cfg), "--group", "g1"]
+
+    assert main(base + ["bandwidth-160mhz", "--on", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/UpdateSpectrumConfig")
+
+    assert main(base + ["wifi", "--ssid", "MyHomeWifi", "--psk", "supersecret99", "--dry-run"]) == 0
+    wifi_out = json.loads(capsys.readouterr().out)
+    assert wifi_out["method"].endswith("/UpdatePrimaryWirelessConfig")
+    assert wifi_out["request"]["psk"] == "<REDACTED>"
+    assert wifi_out["payload_hex"] == "<REDACTED_CONTAINS_PSK>"
+
+    assert (
+        main(
+            base
+            + [
+                "guest-wifi",
+                "set",
+                "--on",
+                "--ssid",
+                "MyHomeWifi-Guest",
+                "--psk",
+                "guestpass123",
+                "--share-stations",
+                "st-tv",
+                "--dry-run",
+            ]
+        )
+        == 0
+    )
+    gw_out = json.loads(capsys.readouterr().out)
+    assert gw_out["method"].endswith("/UpdateGuestWirelessConfig")
+    assert gw_out["request"]["psk"] == "<REDACTED>"
+
+    assert main(base + ["guest-wifi", "psk-visibility", "--show", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/UpdateGuestNetworkPskVisibility")
+
+    assert main(base + ["psks", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/CreateOperationForGetPsks")
+
+    assert main(base + ["device-speedtest", "run", "--stations", "st-1", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/StartWifiblasterSpeedTest")
+
+    assert main(base + ["device-speedtest", "results", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/GetWifiblasterSpeedTestResults")
+
+    assert main(base + ["privacy", "--cloud-services", "on", "--anonymous-stats", "off", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/UpdateDataCollection")
+
+    assert main(base + ["labels", "create", "--name", "Kids", "--stations", "st-1", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/CreateStationSet")
+
+    assert main(base + ["labels", "update", "--id", "set-1", "--name", "Teens", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/UpdateStationSet")
+
+    assert main(base + ["labels", "delete", "--id", "set-1", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/DeleteStationSet")
+
+    assert main(base + ["safe-search", "--labels", "set-1", "--on", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/UpdateContentFilteringPolicies")
+
+    assert main(base + ["family-pause", "--on", "--labels", "set-1", "--minutes", "45", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/UpdateStationBlocking")
+
+    assert main(base + ["prioritize", "st-1", "--hours", "2", "--grpc", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/UpdatePrioritizedStation")
+
+    assert main(base + ["firmware", "status", "--ap", "ap-1", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/GetApSoftwareStatus")
+
+    assert main(base + ["firmware", "reboot-when-ready", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/RebootGroupWhenUpdateReady")

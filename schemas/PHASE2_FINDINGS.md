@@ -98,10 +98,47 @@ All standard write RPCs return a wrapper message containing `#1 Operation` (`bvv
     - `#4` (`string`): `dhcp_pool_end` (`bvrp.h`)
 - **Response (`bvui`)**: oneof (`#1 message bvug` error with `#2 enum`, or `#4 message bvvh` operation)
 
-### 2.8 Other Mapped Write RPCs
-- **`NetworkSettingsService/UpdatePrioritizedStation`** (`bvun` → `bvuo`): `#1 string group_id`, `#2 bvvn` (`#1 Timestamp(seconds, nanos)`, `#3 string station_id`)
-- **`NetworkSettingsService/UpdatePrimaryWirelessConfig`** (`bvul` → `bvum`): `#1 string group_id`, `#2 bvuv` (`#1 string ssid`, `#2 string psk`)
-- **`NetworkSettingsService/UpdateGuestWirelessConfig`** (`bvub` → `bvuc`): `#1 string group_id`, `#2 BoolValue enabled`, `#3 bvuv` (`ssid`, `psk`), `#4 repeated string shared_station_ids`
-- **`NetworkSettingsService/UpdateWpa3`** (`bvut` → `bvuu`): `#1 string group_id`, `#2 bool enabled`
+### 2.8 Extended Mapped RPCs (Verified from Decompiled Java Callers)
+
+- **`NetworkSettingsService/UpdateSpectrumConfig`** (`bvup` → `bvuq` empty; `adlv.java`, `AdvancedSettingsListView.java`):
+  - Toggles **160 MHz 5 GHz channel width** (`advanced_settings_use_one_sixty_mhz_bandwidth_title`).
+  - `#1` (`string`) `group_id`, `#2` (`google.protobuf.BoolValue` `btxa`: `#1 bool value`) `use_160mhz`
+- **`NetworkSettingsService/UpdatePrimaryWirelessConfig`** (`bvul` → `bvum` `#1 Operation`; `akks.java:278-320`):
+  - `#1` (`string`) `group_id`, `#2` (`bvuv`: `#1 string ssid`, `#2 string psk`)
+- **`NetworkSettingsService/UpdateGuestWirelessConfig`** (`bvub` → `bvuc` `#1 Operation`; `aduq.java:698-771`):
+  - `#1` (`string`) `group_id`, `#2` (`BoolValue` `btxa`) `enabled`, `#3` (`bvuv`: `#1 string ssid`, `#2 string psk`), `#4` (`repeated string`) `shared_station_ids`
+- **`NetworkSettingsService/UpdateGuestNetworkPskVisibility`** (`bvtz` → `bvua` empty; `aduq.java:795-821`):
+  - `#1` (`string`) `group_id`, `#2` (`bool`) `visible` (controls Guest Wi-Fi password display on Nest hubs)
+- **`NetworkSettingsService/CreateOperationForGetPsks`** (`bvta` → `bvtb` `#1 Operation`) & **`GetPsks`** (`bvtn` → `bvto`; `akks.java:222-276`):
+  - Request: `#1` (`string`) `group_id`. Response `bvto`: `#1 string primary_psk`, `#2 string guest_psk`, `#3 enum status`.
+- **`NetworkSettingsService/UpdatePrioritizedStation`** (`bvun` → `bvuo` `#1 Operation`; `adva.java:164-210`):
+  - `#1` (`string`) `group_id`, `#2` (`bvvn`: `#1 Timestamp(seconds, nanos)`, `#3 string station_id`)
+- **`NetworkSettingsService/StartWifiblasterSpeedTest`** (`bvtt` → `bvtu` `#1 Operation`; `aduq.java:543-577`):
+  - `#1` (`string`) `group_id`, `#2` (`repeated string`) `station_ids`
+- **`InsightsService/GetWifiblasterSpeedTestResults`** (`bvso` → `bvsp`; `nki.java:913-962`):
+  - Request: `#1 string group_id`, `#4 bool latest_only`. Response `bvsp`: `#1 repeated bvsv` (`#1 Timestamp`, `#2 string ap_id`, `#3 string station_id`, `#4 int64 throughput_bps`).
+- **`UtilityService/UpdateDataCollection`** (`bvww` → `bvwx` `#1 Operation`; `akkt.java:48-117`):
+  - `#1` (`string`) `group_id`, `#2` (`bvqh`: `#1 bool anonymous_stats_opt_in`, `#2 bool background_data_collection_opt_in` [Cloud Services], `#3 bool nlos_stats_opt_in`), `#3` (`google.protobuf.FieldMask` `btyb`: `#1 repeated string paths`):
+    - `"data_collection_settings.background_data_collection_opt_in"`
+    - `"data_collection_settings.anonymous_stats_opt_in"`
+    - `"data_collection_settings.nlos_stats_opt_in"`
+- **`StationsService/CreateStationSet`** (`bvvz` → `bvwa` `#1 bvvt`; `acze.java:200-245`):
+  - Request: `#1 string group_id`, `#2 string name`, `#4 repeated bvvu(#1 string station_id)`. Response `bvvt`: `#1 id`, `#2 name`, `#3 repeated bvvu`.
+- **`StationsService/UpdateStationSet`** (`bvwm` → `bvwn` `#1 Operation`; `aczi.java:134-198`):
+  - Request: `#1 string group_id`, `#2 string set_id`, `#3 string name`, `#4 repeated bvvu`, `#5 FieldMask("name", "members")`.
+- **`StationsService/DeleteStationSet`** (`bvwb` → `bvwc` `#1 Operation`; `acmx.java:1058-1092`):
+  - Request: `#1 string group_id`, `#2 string set_id`.
+- **`FamilyHubService/CreateContentFilteringPolicies`** (`bvqm` → empty) & **`UpdateContentFilteringPolicies`** (`bvqp` → empty; `akkq.java:34-68,130-174`, `aci.java:904-1114`, `b.java:cQ`):
+  - `bvqg`: `#2 repeated string station_set_ids`, `#3 enum safe_filtering_mode` (`1` = `SAFE_SEARCH_ENABLED`, `2` = `SAFE_SEARCH_DISABLED`, verified via `b.cQ(3)=1`, `b.cQ(4)=2`).
+  - `bvqm`: `#1 group_id`, `#2 repeated bvqg`. `bvqp`: `#1 group_id`, `#2 repeated bvqg`, `#3 FieldMask("station_set_ids", "safe_filtering_mode", "domain_policies")`.
+- **`FamilyHubService/UpdateStationBlocking`** (`bvqq` → `bvqr` `#1 Operation`; `akkq.java:176-227`, `xlx.java`):
+  - `#1 string group_id`, `#2 repeated string station_set_ids`, `#3 repeated string station_ids`, `#4 bool blocked`, `#5 Timestamp expiry` (empty/zero for indefinite).
+- **`VersionsService/GetApSoftwareStatus`** (`bvwz` → `bvxa`; `aniq.java:29-55`):
+  - Request: `#1 string group_id`, `#2 string ap_id`. Response: `#1 bool update_ready`.
+- **`UtilityService/RebootGroupWhenUpdateReady`** (`bvwu` → `bvwv` empty; `anjf.java:18-45`):
+  - `#1 string group_id`
 - **`UtilityService/RebootGroup`** (`bvws` → `bvwt`): `#1 string group_id`
 - **`OperationsService/GetOperationState`** (`bvvk` → `bvvl`): `#1 string operation_id` → `#1 enum state`
+
+### 2.9 Local-Only Settings (Not Cloud Write RPCs)
+- **Bridge Mode / Network Mode** (`NetworkModeUpdateWorker.java`) and **WAN connection mode** (DHCP / Static WAN / PPPoE, `WanSettingsView.java`): Initiated locally over LAN/BLE because changing them interrupts cloud connectivity; no cloud write RPC exists in `NetworkSettingsService` (the cloud worker only polls the resulting operation).

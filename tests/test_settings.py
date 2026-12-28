@@ -203,3 +203,191 @@ def test_wait_operation_called_when_requested():
         res = settings.set_upnp(client, "g1", True, wait=True)
     m_wait.assert_called_once_with("op-wait")
     assert res["operation_final"] == {"operationState": "DONE"}
+
+
+def test_160mhz_primary_and_guest_wifi():
+    client = _make_client()
+
+    with patch.object(client, "grpc_unary", return_value=b"") as m:
+        res = settings.set_160mhz_bandwidth(client, "g1", True)
+    assert res["ok"] is True
+    outer = _as_dict(m.call_args.args[1])
+    assert outer[1] == [b"g1"]
+    assert _as_dict(outer[2][0])[1] == [1]  # type: ignore[arg-type]
+
+    with patch.object(client, "grpc_unary", return_value=_make_op_response("op-wifi")) as m:
+        res = settings.set_primary_wifi(client, "g1", "MyHomeWifi", "supersecret99")
+    assert res["operation_id"] == "op-wifi"
+    outer = _as_dict(m.call_args.args[1])
+    wlan = _as_dict(outer[2][0])  # type: ignore[arg-type]
+    assert wlan[1] == [b"MyHomeWifi"]
+    assert wlan[2] == [b"supersecret99"]
+
+    dry = _make_client(dry_run=True)
+    dry_wifi = settings.set_primary_wifi(dry, "g1", "MyHomeWifi", "supersecret99")
+    assert dry_wifi["request"]["psk"] == "<REDACTED>"
+    assert dry_wifi["payload_hex"] == "<REDACTED_CONTAINS_PSK>"
+
+    with pytest.raises(ValueError, match="8..63"):
+        settings.set_primary_wifi(client, "g1", "MyHomeWifi", "short")
+
+    with patch.object(client, "grpc_unary", return_value=_make_op_response("op-guest")) as m:
+        settings.set_guest_wifi(
+            client,
+            "g1",
+            True,
+            ssid="MyHomeWifi-Guest",
+            psk="guestpass123",
+            shared_station_ids=["st-tv", "st-printer"],
+        )
+    outer = _as_dict(m.call_args.args[1])
+    assert outer[1] == [b"g1"]
+    assert _as_dict(outer[2][0])[1] == [1]  # type: ignore[arg-type]
+    gwlan = _as_dict(outer[3][0])  # type: ignore[arg-type]
+    assert gwlan[1] == [b"MyHomeWifi-Guest"]
+    assert gwlan[2] == [b"guestpass123"]
+    assert outer[4] == [b"st-tv", b"st-printer"]
+
+    dry_guest = settings.set_guest_wifi(dry, "g1", True, ssid="MyHomeWifi-Guest", psk="guestpass123")
+    assert dry_guest["request"]["psk"] == "<REDACTED>"
+    assert dry_guest["payload_hex"] == "<REDACTED_CONTAINS_PSK>"
+
+    with patch.object(client, "grpc_unary", return_value=b"") as m:
+        assert settings.set_guest_psk_visibility(client, "g1", True)["ok"] is True
+    assert _as_dict(m.call_args.args[1])[2] == [1]
+
+
+def test_psks_and_wifiblaster_and_firmware():
+    client = _make_client()
+    psk_resp = encode_field_string(1, "primarySecret1") + encode_field_string(2, "guestSecret2") + encode_field_varint(3, 1)
+    with (
+        patch.object(client, "grpc_unary", side_effect=[_make_op_response("op-psk"), psk_resp]),
+        patch.object(client, "wait_operation", return_value={"operationState": "DONE"}) as m_wait,
+    ):
+        redacted = settings.get_wifi_psks(client, "g1", redact=True)
+    m_wait.assert_called_once_with("op-psk")
+    assert redacted["primary_psk"] == "<REDACTED>"
+    assert redacted["guest_psk"] == "<REDACTED>"
+    assert redacted["has_primary_psk"] is True
+
+    with (
+        patch.object(client, "grpc_unary", side_effect=[_make_op_response("op-psk2"), psk_resp]),
+        patch.object(client, "wait_operation", return_value={"operationState": "DONE"}),
+    ):
+        raw = settings.get_wifi_psks(client, "g1", redact=False)
+    assert raw["primary_psk"] == "primarySecret1"
+    assert raw["guest_psk"] == "guestSecret2"
+
+    # Wifiblaster start + results
+    with patch.object(client, "grpc_unary", return_value=_make_op_response("op-wb")) as m:
+        wb = settings.start_wifiblaster_speedtest(client, "g1", ["st-1", "st-2"])
+    assert wb["operation_id"] == "op-wb"
+    assert _as_dict(m.call_args.args[1])[2] == [b"st-1", b"st-2"]
+
+    ts_bytes = encode_field_varint(1, 1700000000)
+    entry = (
+        encode_field_bytes(1, ts_bytes)
+        + encode_field_string(2, "ap-1")
+        + encode_field_string(3, "st-1")
+        + encode_field_varint(4, 245_000_000)
+    )
+    wb_resp = encode_field_bytes(1, entry)
+    with patch.object(client, "grpc_unary", return_value=wb_resp) as m:
+        res = settings.get_wifiblaster_results(client, "g1", latest_only=True)
+    assert _as_dict(m.call_args.args[1])[4] == [1]
+    assert res["count"] == 1
+    assert res["results"][0]["throughput_mbps"] == 245.0
+    assert res["results"][0]["station_id"] == "st-1"
+
+    # Firmware status + reboot-when-ready
+    with patch.object(client, "grpc_unary", return_value=encode_field_bool(1, True)) as m:
+        fw = settings.get_ap_software_status(client, "g1", "ap-1")
+    assert fw["update_ready"] is True
+    assert _as_dict(m.call_args.args[1])[2] == [b"ap-1"]
+
+    with patch.object(client, "grpc_unary", return_value=b"") as m:
+        rb = settings.reboot_when_update_ready(client, "g1")
+    assert rb["ok"] is True
+    assert _as_dict(m.call_args.args[1])[1] == [b"g1"]
+
+
+def test_privacy_labels_safesearch_family_pause_and_prioritize_grpc():
+    client = _make_client()
+
+    # Privacy / UpdateDataCollection (verified field mapping: #1 anon, #2 cloud_services, #3 nlos)
+    with patch.object(client, "grpc_unary", return_value=_make_op_response("op-dc")) as m:
+        settings.set_data_collection(client, "g1", cloud_services=True, anonymous_stats=False)
+    outer = _as_dict(m.call_args.args[1])
+    dc = _as_dict(outer[2][0])  # type: ignore[arg-type]
+    assert 1 not in dc  # anonymous_stats=False omitted
+    assert dc[2] == [1]  # background_data_collection_opt_in=True
+    mask = _as_dict(outer[3][0])  # type: ignore[arg-type]
+    assert mask[1] == [
+        b"data_collection_settings.background_data_collection_opt_in",
+        b"data_collection_settings.anonymous_stats_opt_in",
+    ]
+
+    with pytest.raises(ValueError, match="at least one"):
+        settings.set_data_collection(client, "g1")
+
+    # StationSet CRUD
+    set_resp = encode_field_bytes(
+        1,
+        encode_field_string(1, "set-1")
+        + encode_field_string(2, "Kids")
+        + encode_field_bytes(3, encode_field_string(1, "st-a")),
+    )
+    with patch.object(client, "grpc_unary", return_value=set_resp) as m:
+        created = settings.create_station_set(client, "g1", "Kids", ["st-a"])
+    assert created["id"] == "set-1"
+    assert created["name"] == "Kids"
+    assert created["station_ids"] == ["st-a"]
+    c_outer = _as_dict(m.call_args.args[1])
+    assert c_outer[2] == [b"Kids"]
+    assert _as_dict(c_outer[4][0])[1] == [b"st-a"]  # type: ignore[arg-type]
+
+    with patch.object(client, "grpc_unary", return_value=_make_op_response("op-upd")) as m:
+        settings.update_station_set(client, "g1", "set-1", name="Kids Room", station_ids=["st-a", "st-b"])
+    u_outer = _as_dict(m.call_args.args[1])
+    assert u_outer[2] == [b"set-1"]
+    assert u_outer[3] == [b"Kids Room"]
+    assert _as_dict(u_outer[5][0])[1] == [b"name", b"members"]  # type: ignore[arg-type]
+
+    with patch.object(client, "grpc_unary", return_value=_make_op_response("op-del")) as m:
+        settings.delete_station_set(client, "g1", "set-1")
+    assert _as_dict(m.call_args.args[1])[2] == [b"set-1"]
+
+    # SafeSearch content filtering (enum 1 = on, 2 = off)
+    with patch.object(client, "grpc_unary", return_value=b"") as m:
+        settings.set_content_filtering(client, "g1", ["set-1"], enabled=True, create=False)
+    assert m.call_args.args[0] == settings.METHOD_UPDATE_CONTENT_FILTERING
+    ss_outer = _as_dict(m.call_args.args[1])
+    pol = _as_dict(ss_outer[2][0])  # type: ignore[arg-type]
+    assert pol[2] == [b"set-1"]
+    assert pol[3] == [1]
+    assert _as_dict(ss_outer[3][0])[1] == [b"station_set_ids", b"safe_filtering_mode", b"domain_policies"]  # type: ignore[arg-type]
+
+    with patch.object(client, "grpc_unary", return_value=b"") as m:
+        settings.set_content_filtering(client, "g1", ["set-1"], enabled=False, create=True)
+    assert m.call_args.args[0] == settings.METHOD_CREATE_CONTENT_FILTERING
+    assert _as_dict(_as_dict(m.call_args.args[1])[2][0])[3] == [2]  # type: ignore[arg-type]
+
+    # Family pause (#2 station_set_ids, #3 station_ids, #4 blocked, #5 Timestamp)
+    with patch.object(client, "grpc_unary", return_value=_make_op_response("op-fp")) as m:
+        settings.set_family_blocking(client, "g1", True, station_ids=["st-1"], station_set_ids=["set-1"], duration_minutes=30)
+    fp_outer = _as_dict(m.call_args.args[1])
+    assert fp_outer[2] == [b"set-1"]
+    assert fp_outer[3] == [b"st-1"]
+    assert fp_outer[4] == [1]
+    assert _as_dict(fp_outer[5][0])[1][0] > int(time.time())  # type: ignore[arg-type]
+
+    with pytest.raises(ValueError, match="blocked=True"):
+        settings.set_family_blocking(client, "g1", False, station_ids=["st-1"], duration_minutes=10)
+
+    # Prioritize via gRPC
+    with patch.object(client, "grpc_unary", return_value=_make_op_response("op-pr")) as m:
+        settings.set_prioritized_station_grpc(client, "g1", "st-1", duration_hours=2)
+    pr_outer = _as_dict(m.call_args.args[1])
+    prio = _as_dict(pr_outer[2][0])  # type: ignore[arg-type]
+    assert prio[3] == [b"st-1"]
+    assert _as_dict(prio[1][0])[1][0] > int(time.time())  # type: ignore[arg-type]

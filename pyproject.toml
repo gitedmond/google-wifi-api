@@ -4,8 +4,8 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gwifi"
-version = "0.1.0"
-description = "Cross-platform Python CLI and REST/gRPC client for Google Wifi and Nest Wifi (DNS, port forwarding, static IP, IPv6, UPnP, WPA3, speed tests, and reboots without the mobile app)"
+version = "0.2.0"
+description = "Cross-platform Python CLI and REST/gRPC client for Google Wifi and Nest Wifi (DNS, port forwarding, static IP, IPv6, UPnP, WPA3, 160 MHz, Wi-Fi/Guest SSID & PSK, Family Wi-Fi, speed tests, and reboots without the mobile app)"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }

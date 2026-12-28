@@ -234,6 +234,12 @@ def cmd_pause(args: argparse.Namespace) -> int:
     return 0
 
 
+def _parse_on_off(value: str | None) -> bool | None:
+    if value is None:
+        return None
+    return value == "on"
+
+
 def cmd_prioritize(args: argparse.Namespace) -> int:
     client, cfg = _build_client(args, dry_run=args.dry_run)
     gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
@@ -242,6 +248,13 @@ def cmd_prioritize(args: argparse.Namespace) -> int:
         return 0
     if not args.station_id:
         raise GoogleWifiError("station_id is required unless --clear is passed.")
+    if getattr(args, "grpc", False):
+        _print_json(
+            settings.set_prioritized_station_grpc(
+                client, gid, args.station_id, duration_hours=args.hours, wait=args.wait
+            )
+        )
+        return 0
     _print_json(client.prioritize_station(gid, args.station_id, duration_hours=args.hours))
     return 0
 
@@ -375,6 +388,150 @@ def cmd_wpa3(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_bandwidth_160mhz(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    _print_json(settings.set_160mhz_bandwidth(client, gid, enabled=args.on))
+    return 0
+
+
+def cmd_wifi(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    psk = args.psk
+    if psk is None:
+        psk = getpass.getpass("New primary Wi-Fi password (8..63 ASCII chars, input hidden): ")
+    _print_json(settings.set_primary_wifi(client, gid, args.ssid, psk, wait=args.wait))
+    return 0
+
+
+def cmd_guest_wifi(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    if args.guest_action == "set":
+        _print_json(
+            settings.set_guest_wifi(
+                client,
+                gid,
+                enabled=args.on,
+                ssid=args.ssid or "",
+                psk=args.psk or "",
+                shared_station_ids=args.share_stations,
+                wait=args.wait,
+            )
+        )
+        return 0
+    if args.guest_action == "psk-visibility":
+        _print_json(settings.set_guest_psk_visibility(client, gid, visible=args.show))
+        return 0
+    raise ValueError(f"Unknown guest-wifi action: {args.guest_action}")
+
+
+def cmd_psks(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    _print_json(settings.get_wifi_psks(client, gid, redact=not args.no_redact))
+    return 0
+
+
+def cmd_device_speedtest(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    if args.ds_action == "run":
+        _print_json(
+            settings.start_wifiblaster_speedtest(client, gid, args.stations, wait=args.wait)
+        )
+        return 0
+    if args.ds_action == "results":
+        _print_json(settings.get_wifiblaster_results(client, gid, latest_only=not args.all))
+        return 0
+    raise ValueError(f"Unknown device-speedtest action: {args.ds_action}")
+
+
+def cmd_privacy(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    _print_json(
+        settings.set_data_collection(
+            client,
+            gid,
+            cloud_services=_parse_on_off(args.cloud_services),
+            anonymous_stats=_parse_on_off(args.anonymous_stats),
+            nlos_stats=_parse_on_off(args.nlos_stats),
+            wait=args.wait,
+        )
+    )
+    return 0
+
+
+def cmd_labels(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    if args.label_action == "create":
+        _print_json(settings.create_station_set(client, gid, args.name, args.stations))
+        return 0
+    if args.label_action == "update":
+        _print_json(
+            settings.update_station_set(
+                client,
+                gid,
+                args.id,
+                name=args.name,
+                station_ids=args.stations,
+                wait=args.wait,
+            )
+        )
+        return 0
+    if args.label_action == "delete":
+        _print_json(settings.delete_station_set(client, gid, args.id, wait=args.wait))
+        return 0
+    raise ValueError(f"Unknown labels action: {args.label_action}")
+
+
+def cmd_safe_search(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    _print_json(
+        settings.set_content_filtering(
+            client,
+            gid,
+            args.labels,
+            enabled=args.on,
+            create=args.create,
+        )
+    )
+    return 0
+
+
+def cmd_family_pause(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    _print_json(
+        settings.set_family_blocking(
+            client,
+            gid,
+            blocked=args.on,
+            station_ids=args.stations,
+            station_set_ids=args.labels,
+            duration_minutes=args.minutes,
+            wait=args.wait,
+        )
+    )
+    return 0
+
+
+def cmd_firmware(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    if args.fw_action == "status":
+        _print_json(settings.get_ap_software_status(client, gid, args.ap))
+        return 0
+    if args.fw_action == "reboot-when-ready":
+        _print_json(settings.reboot_when_update_ready(client, gid))
+        return 0
+    raise ValueError(f"Unknown firmware action: {args.fw_action}")
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="gwifi",
@@ -441,6 +598,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_prio.add_argument("station_id", nargs="?", help="Target station ID")
     p_prio.add_argument("--hours", type=int, default=1, help="Duration in hours (1..6)")
     p_prio.add_argument("--clear", action="store_true", help="Clear current prioritization")
+    p_prio.add_argument("--grpc", action="store_true", help="Use gRPC UpdatePrioritizedStation")
+    p_prio.add_argument("--wait", action="store_true", help="Poll operation until DONE (with --grpc)")
     p_prio.add_argument("--dry-run", action="store_true", help="Print request without sending")
     p_prio.set_defaults(func=cmd_prioritize)
 
@@ -529,6 +688,134 @@ def build_parser() -> argparse.ArgumentParser:
     wpa3_mode.add_argument("--off", action="store_true")
     p_wpa3.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
     p_wpa3.set_defaults(func=cmd_wpa3)
+
+    p_160 = sub.add_parser(
+        "bandwidth-160mhz",
+        help="Enable or disable 160 MHz 5 GHz channel width (gRPC UpdateSpectrumConfig)",
+    )
+    bw_mode = p_160.add_mutually_exclusive_group(required=True)
+    bw_mode.add_argument("--on", action="store_true")
+    bw_mode.add_argument("--off", action="store_true")
+    p_160.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_160.set_defaults(func=cmd_bandwidth_160mhz)
+
+    p_wifi = sub.add_parser(
+        "wifi",
+        help="Update primary Wi-Fi SSID and password (gRPC UpdatePrimaryWirelessConfig)",
+    )
+    p_wifi.add_argument("--ssid", required=True, help="New primary Wi-Fi SSID (1..32 UTF-8 bytes)")
+    p_wifi.add_argument("--psk", default=None, help="New Wi-Fi password (prompts hidden if omitted)")
+    p_wifi.add_argument("--wait", action="store_true", help="Poll operation until DONE")
+    p_wifi.add_argument("--dry-run", action="store_true", help="Print redacted gRPC payload without sending")
+    p_wifi.set_defaults(func=cmd_wifi)
+
+    p_guest = sub.add_parser("guest-wifi", help="Configure Guest Wi-Fi and PSK visibility (gRPC)")
+    g_sub = p_guest.add_subparsers(dest="guest_action", required=True)
+
+    p_g_set = g_sub.add_parser("set", help="Enable/disable Guest Wi-Fi, set SSID/PSK, and share devices")
+    g_mode = p_g_set.add_mutually_exclusive_group(required=True)
+    g_mode.add_argument("--on", action="store_true", help="Enable Guest Wi-Fi")
+    g_mode.add_argument("--off", action="store_true", help="Disable Guest Wi-Fi")
+    p_g_set.add_argument("--ssid", default="", help="Guest Wi-Fi SSID (required when --on)")
+    p_g_set.add_argument("--psk", default="", help="Guest Wi-Fi password (optional; 8..63 ASCII chars)")
+    p_g_set.add_argument(
+        "--share-stations",
+        nargs="+",
+        default=None,
+        help="Station IDs to share with Guest Wi-Fi clients (e.g. Cast/printers)",
+    )
+    p_g_set.add_argument("--wait", action="store_true", help="Poll operation until DONE")
+    p_g_set.add_argument("--dry-run", action="store_true", help="Print redacted gRPC payload without sending")
+    p_g_set.set_defaults(func=cmd_guest_wifi)
+
+    p_g_vis = g_sub.add_parser("psk-visibility", help="Show or hide Guest Wi-Fi PSK on Nest displays")
+    gv_mode = p_g_vis.add_mutually_exclusive_group(required=True)
+    gv_mode.add_argument("--show", action="store_true")
+    gv_mode.add_argument("--hide", action="store_true")
+    p_g_vis.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_g_vis.set_defaults(func=cmd_guest_wifi)
+
+    p_psks = sub.add_parser("psks", help="Retrieve primary and guest Wi-Fi passwords (gRPC GetPsks)")
+    p_psks.add_argument("--no-redact", action="store_true", help="Show plaintext passwords instead of <REDACTED>")
+    p_psks.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_psks.set_defaults(func=cmd_psks)
+
+    p_ds = sub.add_parser("device-speedtest", help="Run or read per-device Wi-Fi speed tests (Wifiblaster gRPC)")
+    ds_sub = p_ds.add_subparsers(dest="ds_action", required=True)
+
+    p_ds_run = ds_sub.add_parser("run", help="Start a Wi-Fi speed test for specific station(s)")
+    p_ds_run.add_argument("--stations", nargs="+", required=True, help="Station ID(s) to test")
+    p_ds_run.add_argument("--wait", action="store_true", help="Poll operation until DONE")
+    p_ds_run.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_ds_run.set_defaults(func=cmd_device_speedtest)
+
+    p_ds_res = ds_sub.add_parser("results", help="Fetch per-device Wi-Fi speed test results")
+    p_ds_res.add_argument("--all", action="store_true", help="Return full history instead of latest only")
+    p_ds_res.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_ds_res.set_defaults(func=cmd_device_speedtest)
+
+    p_priv = sub.add_parser("privacy", help="Update Cloud Services & diagnostic opt-ins (gRPC UpdateDataCollection)")
+    p_priv.add_argument("--cloud-services", choices=["on", "off"], default=None, help="Google Wifi Cloud Services")
+    p_priv.add_argument("--anonymous-stats", choices=["on", "off"], default=None, help="Anonymous usage stats")
+    p_priv.add_argument("--nlos-stats", choices=["on", "off"], default=None, help="NLOS / RF diagnostic stats")
+    p_priv.add_argument("--wait", action="store_true", help="Poll operation until DONE")
+    p_priv.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_priv.set_defaults(func=cmd_privacy)
+
+    p_lbl = sub.add_parser("labels", help="Create, update, or delete Family Wi-Fi device groups/labels (gRPC)")
+    lbl_sub = p_lbl.add_subparsers(dest="label_action", required=True)
+
+    p_lbl_c = lbl_sub.add_parser("create", help="Create a Family Wi-Fi device label")
+    p_lbl_c.add_argument("--name", required=True, help="Label name (e.g. Kids)")
+    p_lbl_c.add_argument("--stations", nargs="*", default=[], help="Initial station IDs")
+    p_lbl_c.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_lbl_c.set_defaults(func=cmd_labels)
+
+    p_lbl_u = lbl_sub.add_parser("update", help="Rename or update members of a Family Wi-Fi label")
+    p_lbl_u.add_argument("--id", required=True, help="Station set / label ID")
+    p_lbl_u.add_argument("--name", default=None, help="New label name")
+    p_lbl_u.add_argument("--stations", nargs="*", default=None, help="Replacement list of station IDs")
+    p_lbl_u.add_argument("--wait", action="store_true", help="Poll operation until DONE")
+    p_lbl_u.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_lbl_u.set_defaults(func=cmd_labels)
+
+    p_lbl_d = lbl_sub.add_parser("delete", help="Delete a Family Wi-Fi label")
+    p_lbl_d.add_argument("--id", required=True, help="Station set / label ID")
+    p_lbl_d.add_argument("--wait", action="store_true", help="Poll operation until DONE")
+    p_lbl_d.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_lbl_d.set_defaults(func=cmd_labels)
+
+    p_ss = sub.add_parser("safe-search", help="Toggle SafeSearch / adult content filtering for labels (gRPC)")
+    p_ss.add_argument("--labels", nargs="+", required=True, help="Target Family Wi-Fi label / station-set ID(s)")
+    ss_mode = p_ss.add_mutually_exclusive_group(required=True)
+    ss_mode.add_argument("--on", action="store_true", help="Enable SafeSearch / adult site blocking")
+    ss_mode.add_argument("--off", action="store_true", help="Disable SafeSearch / adult site blocking")
+    p_ss.add_argument("--create", action="store_true", help="Use CreateContentFilteringPolicies (first-time policy)")
+    p_ss.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_ss.set_defaults(func=cmd_safe_search)
+
+    p_fp = sub.add_parser("family-pause", help="Pause/unpause stations or labels with optional timer (gRPC)")
+    fp_mode = p_fp.add_mutually_exclusive_group(required=True)
+    fp_mode.add_argument("--on", action="store_true", help="Pause internet access")
+    fp_mode.add_argument("--off", action="store_true", help="Resume internet access")
+    p_fp.add_argument("--stations", nargs="+", default=None, help="Target station ID(s)")
+    p_fp.add_argument("--labels", nargs="+", default=None, help="Target Family Wi-Fi label ID(s)")
+    p_fp.add_argument("--minutes", type=int, default=None, help="Optional auto-resume duration in minutes")
+    p_fp.add_argument("--wait", action="store_true", help="Poll operation until DONE")
+    p_fp.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_fp.set_defaults(func=cmd_family_pause)
+
+    p_fw = sub.add_parser("firmware", help="Check AP firmware update status or reboot when ready (gRPC)")
+    fw_sub = p_fw.add_subparsers(dest="fw_action", required=True)
+
+    p_fw_s = fw_sub.add_parser("status", help="Check if a firmware update is ready for an access point")
+    p_fw_s.add_argument("--ap", required=True, help="Access point ID")
+    p_fw_s.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_fw_s.set_defaults(func=cmd_firmware)
+
+    p_fw_r = fw_sub.add_parser("reboot-when-ready", help="Reboot network when firmware update is ready")
+    p_fw_r.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_fw_r.set_defaults(func=cmd_firmware)
 
     return parser
 
