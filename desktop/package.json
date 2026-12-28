@@ -1,7 +1,7 @@
 {
   "name": "gwifi-desktop",
   "productName": "gwifi",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "description": "Native Electron desktop control panel for Google Wifi and Nest Wifi (powered by gwifi)",
   "main": "src/main.js",
   "author": "Edmond Abraham <gitedmond@users.noreply.github.com>",
@@ -87,9 +87,6 @@
         "deb"
       ],
       "maintainer": "Edmond Abraham <gitedmond@users.noreply.github.com>",
-      "desktop": {
-        "Name": "gwifi"
-      },
       "icon": "assets/icon.png",
       "category": "Network",
       "artifactName": "gwifi-${version}-linux-${arch}.${ext}"
