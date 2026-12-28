@@ -1,6 +1,7 @@
 # gwifi — Programmatic CLI, Web UI, Desktop App, Home Assistant & MCP for Google Wifi / Nest Wifi
 
 [![PyPI](https://img.shields.io/pypi/v/gwifi)](https://pypi.org/project/gwifi/)
+[![CI](https://github.com/gitedmond/google-wifi-api/actions/workflows/ci.yml/badge.svg)](https://github.com/gitedmond/google-wifi-api/actions/workflows/ci.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/gitedmond/google-wifi-api)](https://github.com/gitedmond/google-wifi-api/releases/latest)
 [![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue)](LICENSE)
 
@@ -8,13 +9,55 @@ Control and automate **Google Wifi** and **Nest Wifi** routers from **Windows, L
 
 Google Wifi does not provide a desktop app or a writable local web interface (`192.168.86.1/api/v1/status` is read-only). `gwifi` talks directly to Google's cloud Foyer API (`googlehomefoyer-pa.googleapis.com`) using both **REST v2** and **reverse-engineered Proto3 gRPC** (`NetworkSettingsService` **23/23**, `StationsService` **9/9**), plus the router's local `:8443` `/api/v1/wan-configuration` API.
 
-## Five Ways to Use `gwifi` (`v0.5.0`)
+## Five Ways to Use `gwifi` (`v0.5.1`)
 
 1. **Python CLI & Library (PyPI):** `pip install gwifi` (or `pipx install gwifi`) — automated via GitHub Actions Trusted Publishing (`.github/workflows/publish-pypi.yml`).
-2. **Local Web Dashboard (`gwifi ui` + Docker):** Modern dark-mode router admin portal at `http://127.0.0.1:8787` with guided Google sign-in, live mesh status, device table, usage bars, **Dry-Run Preview** on every form, and optional `GWIFI_UI_TOKEN` protection (`Dockerfile` & `docker-compose.yml`).
+2. **Local Web Dashboard (`gwifi ui` + Docker):** Material Design 3 router admin portal at `http://127.0.0.1:8787` with Light/Dark themes, guided Google sign-in, live mesh status, device controls, usage bars, **Dry-Run Preview**, and optional `GWIFI_UI_TOKEN` protection (`Dockerfile` & `docker-compose.yml`).
 3. **Standalone Desktop App (`gwifi desktop` / `.exe`):** Native `pywebview` window wrapping the local portal (`scripts/build_desktop.py` + multi-OS GitHub Release workflow `.github/workflows/build-desktop.yml`).
 4. **Home Assistant Integration (HACS):** Ready-to-add custom repository (`hacs.json` + `custom_components/gwifi/`) exposing WAN/traffic/firmware sensors, switches (`UPnP`, `IPv6`, `WPA3`, `Guest Wi-Fi`), buttons (reboot, WAN/mesh speed test), device trackers, and services.
 5. **MCP Server (`gwifi mcp` / `gwifi-mcp`):** Plug-and-play tool server for AI assistants where **every write tool defaults to `dry_run=True`**.
+
+## Screenshots
+
+| Material Design 3 — Light Mode (Demo Data) | Material Design 3 — Dark Mode (Demo Data) |
+| --- | --- |
+| ![gwifi Material Design 3 Web UI in Light Mode](docs/screenshots/ui-light.png) | ![gwifi Material Design 3 Web UI in Dark Mode](docs/screenshots/ui-dark.png) |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    subgraph Clients["User & Agent Interfaces"]
+        CLI["CLI (gwifi)"]
+        UI["Material 3 Web UI / Desktop App"]
+        HA["Home Assistant (HACS)"]
+        MCP["MCP Server (dry_run=True)"]
+    end
+
+    subgraph Core["gwifi Python Package"]
+        CL["GoogleWifiClient (REST + gRPC)"]
+        SET["settings.py (Validated Operations)"]
+        WIRE["proto_wire.py (Pure-Python Proto3 Codec)"]
+        LOC["local.py (LAN HTTP/HTTPS Client)"]
+    end
+
+    subgraph Targets["Google Wifi / Nest Wifi"]
+        CLOUD["Google Foyer Cloud (:443 REST v2 + gRPC)"]
+        ROUTER["Root Router LAN (:8443 / :80 /api/v1/)"]
+    end
+
+    CLI --> CL
+    UI --> CL
+    HA --> CL
+    MCP --> CL
+    CLI --> LOC
+    UI --> LOC
+    MCP --> LOC
+    CL --> SET
+    SET --> WIRE
+    CL -->|"gpsoauth (accesspoints & homegraph)"| CLOUD
+    LOC -->|"cast-local-authorization-token"| ROUTER
+```
 
 > **For AI Agents & Automation Tools:** Read [AGENTS.md](AGENTS.md) for the exact safe operating workflow (discover -> `--dry-run` -> confirm -> `--wait` -> verify), human-in-the-loop auth steps, and structured command reference. A compact index is also available in [llms.txt](llms.txt).
 
