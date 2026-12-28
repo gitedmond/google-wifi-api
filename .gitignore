@@ -1,0 +1,13 @@
+.venv/
+apk/*.apk
+apk/*.apkm
+apk/*.xapk
+apk/*.zip
+tools/
+work/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.env
+*.secret.json
+schemas/extracted_schemas.json
