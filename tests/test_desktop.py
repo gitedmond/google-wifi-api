@@ -29,6 +29,7 @@ def test_desktop_check_demo_mode(tmp_path: Path, capsys):
 def test_desktop_browser_fallback_when_pywebview_missing(tmp_path: Path):
     with (
         patch.dict(sys.modules, {"webview": None}),
+        patch("gwifi.desktop._wait_for_health", return_value={"ok": True, "demo": True}),
         patch("gwifi.desktop.webbrowser.open") as m_open,
         patch("gwifi.desktop.time.sleep", side_effect=KeyboardInterrupt),
     ):

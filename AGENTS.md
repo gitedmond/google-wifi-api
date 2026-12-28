@@ -8,15 +8,15 @@ Use this tool when a user asks you to audit, optimize, automate, or change setti
 
 ## 1. Quick Setup (Pick One)
 
-### Option A: Direct install into a project virtual environment
+### Option A: Install from PyPI (`gwifi`) into a virtual environment
 ```bash
 # Linux / macOS
 python3 -m venv .venv
-.venv/bin/pip install git+https://github.com/gitedmond/google-wifi-api.git
+.venv/bin/pip install gwifi              # CLI & library (or "gwifi[mcp]" / "gwifi[web]" / "gwifi[all]")
 
 # Windows (PowerShell)
 python -m venv .venv
-.\.venv\Scripts\pip.exe install git+https://github.com/gitedmond/google-wifi-api.git
+.\.venv\Scripts\pip.exe install gwifi    # CLI & library (or "gwifi[mcp]" / "gwifi[web]" / "gwifi[all]")
 ```
 
 ### Option B: From a local clone

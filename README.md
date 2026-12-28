@@ -1,5 +1,9 @@
 # gwifi — Programmatic CLI, Web UI, Desktop App, Home Assistant & MCP for Google Wifi / Nest Wifi
 
+[![PyPI](https://img.shields.io/pypi/v/gwifi)](https://pypi.org/project/gwifi/)
+[![GitHub Release](https://img.shields.io/github/v/release/gitedmond/google-wifi-api)](https://github.com/gitedmond/google-wifi-api/releases/latest)
+[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue)](LICENSE)
+
 Control and automate **Google Wifi** and **Nest Wifi** routers from **Windows, Linux, macOS, Docker/Proxmox, Home Assistant, or AI agents** — without the Google Home mobile app.
 
 Google Wifi does not provide a desktop app or a writable local web interface (`192.168.86.1/api/v1/status` is read-only). `gwifi` talks directly to Google's cloud Foyer API (`googlehomefoyer-pa.googleapis.com`) using both **REST v2** and **reverse-engineered Proto3 gRPC** (`NetworkSettingsService` **23/23**, `StationsService` **9/9**), plus the router's local `:8443` `/api/v1/wan-configuration` API.
@@ -68,15 +72,14 @@ All gRPC write schemas were extracted from Google Home Android `4.42.29.2` and d
 
 ## Installation (Windows, Linux, macOS, Proxmox)
 
-### Install with `pip` / `pipx` (PyPI package `gwifi`)
+### Quick Install from PyPI ([`gwifi`](https://pypi.org/project/gwifi/))
 ```bash
-pipx install gwifi                 # CLI only
+pip install gwifi                  # CLI & Python library (or: pipx install gwifi)
 pip install "gwifi[web]"           # + Local FastAPI Web Dashboard (`gwifi ui`)
 pip install "gwifi[desktop]"       # + Standalone desktop window (`gwifi desktop`)
 pip install "gwifi[mcp]"           # + MCP server (`gwifi mcp` / `gwifi-mcp`)
 pip install "gwifi[all]"           # Everything
 ```
-*(Until the first PyPI release tag `v0.5.0` finishes publishing via Trusted Publishing, install directly from GitHub with `pip install git+https://github.com/gitedmond/google-wifi-api.git`.)*
 
 ### Or clone and install locally
 ```bash
@@ -239,12 +242,12 @@ docker compose up -d --build
 *(Uncomment `network_mode: host` in `docker-compose.yml` to reach your router's local `:8443` status/WAN API.)*
 
 ### Standalone Desktop App (`gwifi desktop` / PyInstaller)
+Download pre-built Windows (`.exe`), macOS, and Linux binaries directly from **[GitHub Releases](https://github.com/gitedmond/google-wifi-api/releases/latest)** — no Python install required — or run from pip/source:
 ```bash
 gwifi desktop --demo                 # Native window with placeholder data
 gwifi desktop                        # Native window connected to your account
 python scripts/build_desktop.py      # Build dist/gwifi-desktop(.exe) locally
 ```
-Tagged releases automatically build Windows, macOS, and Linux binaries via `.github/workflows/build-desktop.yml`.
 
 ### Home Assistant Integration (HACS)
 1. In Home Assistant → **HACS** → **Custom repositories**, add `https://github.com/gitedmond/google-wifi-api` as type **Integration**.
