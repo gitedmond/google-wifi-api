@@ -14,6 +14,7 @@ const state = {
   wanMode: "dhcp",
   dryRun: true,
   searchQuery: "",
+  apiToken: "",
   logs: [],
   snackbarTimer: null,
 };
@@ -49,7 +50,7 @@ function csvList(id) {
 
 function apiHeaders() {
   const headers = { "Content-Type": "application/json" };
-  const tok = document.getElementById("ui-token-input").value.trim();
+  const tok = state.apiToken || document.getElementById("ui-token-input").value.trim();
   if (tok) headers["X-GWIFI-Token"] = tok;
   return headers;
 }
@@ -74,6 +75,9 @@ function applyTheme(theme) {
   document.documentElement.setAttribute("data-theme", next);
   document.getElementById("theme-icon").textContent = next === "dark" ? "light_mode" : "dark_mode";
   try { localStorage.setItem("gwifi_theme", next); } catch { /* ignore */ }
+  if (window.gwifiDesktop && typeof window.gwifiDesktop.setTheme === "function") {
+    try { window.gwifiDesktop.setTheme(next); } catch { /* ignore */ }
+  }
 }
 
 function toggleTheme() {
@@ -248,35 +252,140 @@ function toggleSecret(inputId, btn) {
 
 /* Auth Dialog */
 function openAuthDialog() {
+  const isElectronAuth = Boolean(window.gwifiDesktop && typeof window.gwifiDesktop.startGoogleSignIn === "function");
+  const isSignedIn = Boolean(state.health?.configured && !state.health?.demo);
+  const currentEmail = state.health?.email || "";
+
+  const accountBanner = isSignedIn
+    ? `<div class="auth-account-row">
+         <div>
+           <div class="label-large">Signed in</div>
+           <div class="body-small muted">${esc(currentEmail || "Local credentials active")}</div>
+         </div>
+         <button type="button" class="btn btn-danger-tonal btn-sm" id="btn-dlg-signout">Sign out</button>
+       </div>`
+    : "";
+
+  const manualFieldsHtml = `
+    <ol>
+      <li>Open <code>https://accounts.google.com/EmbeddedSetup</code> in your browser.</li>
+      <li>Sign in with the Google account that owns your Wi-Fi network and select <strong>I agree</strong> (the page may hang).</li>
+      <li>Open DevTools → Application → Cookies and copy <code>oauth_token</code> (<code>oauth2_4/...</code>).</li>
+    </ol>
+    <label class="field">
+      <span class="field-label">Google account email</span>
+      <input id="dlg-auth-email" class="outlined-input" value="${esc(currentEmail)}" placeholder="you@example.com" />
+    </label>
+    <label class="field">
+      <span class="field-label">One-time oauth_token</span>
+      <input id="dlg-auth-token" type="password" class="outlined-input" placeholder="oauth2_4/..." />
+    </label>
+  `;
+
+  const bodyHtml = isElectronAuth
+    ? `${accountBanner}
+       <div class="auth-google-box">
+         <div class="body-medium">Sign in directly with Google to connect your Google Wifi or Nest Wifi account. No manual cookie copying required.</div>
+         <button type="button" class="btn btn-filled" id="btn-dlg-google-signin">
+           <span class="material-symbols-rounded">login</span>
+           Sign in with Google
+         </button>
+         <div class="body-small muted" id="dlg-google-status"></div>
+       </div>
+       <details class="auth-manual-details" id="dlg-manual-details">
+         <summary>Manual token paste (fallback)</summary>
+         <div class="auth-manual-body">${manualFieldsHtml}</div>
+       </details>
+       <p class="body-small muted">Credentials are exchanged once and stored locally in <code>~/.config/gwifi/config.json</code>.</p>`
+    : `${accountBanner}${manualFieldsHtml}
+       <p class="body-small muted">Credentials are exchanged once and stored locally in <code>~/.config/gwifi/config.json</code>.</p>`;
+
   openDialog({
     icon: "account_circle",
-    title: "Sign in to Google Wifi",
-    bodyHtml: `
-      <ol>
-        <li>Open <code>https://accounts.google.com/EmbeddedSetup</code> in your browser.</li>
-        <li>Sign in with the Google account that owns your Wi-Fi network and select <strong>I agree</strong> (the page may hang).</li>
-        <li>Open DevTools → Application → Cookies and copy <code>oauth_token</code> (<code>oauth2_4/...</code>).</li>
-      </ol>
-      <label class="field">
-        <span class="field-label">Google account email</span>
-        <input id="dlg-auth-email" class="outlined-input" placeholder="you@example.com" />
-      </label>
-      <label class="field">
-        <span class="field-label">One-time oauth_token</span>
-        <input id="dlg-auth-token" type="password" class="outlined-input" placeholder="oauth2_4/..." />
-      </label>
-      <p class="body-small muted">Credentials are exchanged once and stored locally in <code>~/.config/gwifi/config.json</code>.</p>
-    `,
+    title: isSignedIn ? "Account" : "Sign in to Google Wifi",
+    bodyHtml,
     actions: [
       { label: "Cancel", cls: "btn-text", onClick: closeDialog },
-      { label: "Sign in", cls: "btn-filled", onClick: submitAuthDialog },
+      { label: "Save token", cls: isElectronAuth ? "btn-tonal" : "btn-filled", onClick: submitAuthDialog },
     ],
   });
+
+  const signoutBtn = document.getElementById("btn-dlg-signout");
+  if (signoutBtn) {
+    signoutBtn.addEventListener("click", async () => {
+      const ok = await confirmAction({
+        icon: "logout",
+        title: "Sign out of gwifi?",
+        message: "This removes your saved Google Wifi credentials from ~/.config/gwifi/config.json on this computer.",
+        confirmLabel: "Sign out",
+        danger: true,
+      });
+      if (!ok) return;
+      try {
+        await apiFetch("/api/auth/signout", { method: "POST" });
+        showSnackbar("Signed out");
+        await bootstrap();
+      } catch (err) {
+        showSnackbar(`Sign-out failed: ${err.message}`, true);
+      }
+    });
+  }
+
+  const googleBtn = document.getElementById("btn-dlg-google-signin");
+  if (googleBtn) {
+    googleBtn.addEventListener("click", async () => {
+      const statusEl = document.getElementById("dlg-google-status");
+      googleBtn.disabled = true;
+      if (statusEl) statusEl.textContent = "Waiting for Google sign-in window…";
+      try {
+        const authRes = await window.gwifiDesktop.startGoogleSignIn();
+        if (!authRes || !authRes.ok) {
+          if (statusEl) {
+            statusEl.textContent = authRes?.cancelled
+              ? "Sign-in cancelled."
+              : (authRes?.error || "Could not capture Google sign-in token.");
+          }
+          return;
+        }
+        const email = (authRes.email || "").trim();
+        const oauth_token = (authRes.oauth_token || "").trim();
+        if (email && oauth_token) {
+          if (statusEl) statusEl.textContent = `Exchanging token for ${email}…`;
+          const exRes = await apiFetch("/api/auth/exchange", {
+            method: "POST",
+            body: JSON.stringify({ email, oauth_token }),
+          });
+          recordLog("Sign in", exRes);
+          closeDialog();
+          showSnackbar(`Signed in as ${email}`, true);
+          await bootstrap();
+          return;
+        }
+        // Token captured, ask user only for their email address
+        const detailsEl = document.getElementById("dlg-manual-details");
+        if (detailsEl) detailsEl.open = true;
+        const tokInp = document.getElementById("dlg-auth-token");
+        const emailInp = document.getElementById("dlg-auth-email");
+        if (tokInp) tokInp.value = oauth_token;
+        if (emailInp) emailInp.focus();
+        if (statusEl) statusEl.textContent = "Token captured! Enter your Google email below and select Save token.";
+      } catch (err) {
+        recordLog("Google Sign-in", { error: err.message }, true);
+        if (statusEl) statusEl.textContent = `Sign-in failed: ${err.message}`;
+      } finally {
+        googleBtn.disabled = false;
+      }
+    });
+  }
 }
 
 async function submitAuthDialog() {
-  const email = document.getElementById("dlg-auth-email").value.trim();
-  const oauth_token = document.getElementById("dlg-auth-token").value.trim();
+  const email = (document.getElementById("dlg-auth-email")?.value || "").trim();
+  const oauth_token = (document.getElementById("dlg-auth-token")?.value || "").trim();
+  if (!email || !oauth_token) {
+    showSnackbar("Please enter both your Google email and oauth_token");
+    return;
+  }
   try {
     const res = await apiFetch("/api/auth/exchange", {
       method: "POST",
@@ -298,19 +407,24 @@ async function bootstrap() {
     state.health = await apiFetch("/api/health");
     document.getElementById("version-badge").textContent = `v${state.health.version}`;
     document.getElementById("demo-badge").classList.toggle("hidden", !state.health.demo);
-    document.getElementById("ui-token-input").classList.toggle("hidden", !state.health.auth_required);
+    const hideTokenBox = Boolean(window.gwifiDesktop) || !state.health.auth_required;
+    document.getElementById("ui-token-input").classList.toggle("hidden", hideTokenBox);
 
     const dot = document.getElementById("conn-dot");
     const label = document.getElementById("conn-label");
+    const authBtn = document.getElementById("btn-open-auth");
     if (state.health.demo) {
       dot.className = "status-dot warn";
       label.textContent = "Demo";
+      authBtn.title = "Demo mode — click to configure account";
     } else if (state.health.configured) {
       dot.className = "status-dot online";
       label.textContent = "Connected";
+      authBtn.title = state.health.email ? `Signed in as ${state.health.email}` : "Account & Sign-in";
     } else {
       dot.className = "status-dot err";
       label.textContent = "Sign in";
+      authBtn.title = "Sign in to Google Wifi";
       openAuthDialog();
     }
 
@@ -1081,5 +1195,45 @@ document.addEventListener("DOMContentLoaded", () => {
   });
 
   updateDryRunChip();
+  if (window.gwifiDesktop) {
+    document.documentElement.classList.add("is-electron", `platform-${window.gwifiDesktop.platform || "win32"}`);
+    const currentTheme = document.documentElement.getAttribute("data-theme") || "light";
+    if (typeof window.gwifiDesktop.setTheme === "function") {
+      try { window.gwifiDesktop.setTheme(currentTheme); } catch { /* ignore */ }
+    }
+    if (typeof window.gwifiDesktop.onTrayAction === "function") {
+      window.gwifiDesktop.onTrayAction((action) => {
+        if (action === "speedtest-wan") runSpeedtestAction("wan");
+        else if (action === "speedtest-mesh") runSpeedtestAction("mesh");
+        else if (action === "open-inspector") openInspector();
+        else if (action === "refresh") loadAll();
+      });
+    }
+    if (typeof window.gwifiDesktop.onUpdateStatus === "function") {
+      window.gwifiDesktop.onUpdateStatus((info) => {
+        if (!info) return;
+        if (info.status === "available") {
+          openDialog({
+            icon: "system_update",
+            title: `Update available (v${info.version})`,
+            bodyHtml: `<p style="margin:0">A new version of gwifi is available on GitHub Releases. Download and install it now?</p>`,
+            actions: [
+              { label: "Later", cls: "btn-text", onClick: closeDialog },
+              { label: "Download & install", cls: "btn-filled", onClick: () => { closeDialog(); window.gwifiDesktop.installUpdate(); } },
+            ],
+          });
+        } else if (info.status === "message" && info.message) {
+          showSnackbar(info.message);
+        }
+      });
+    }
+    if (typeof window.gwifiDesktop.getApiToken === "function") {
+      window.gwifiDesktop.getApiToken().then((tok) => {
+        state.apiToken = tok || "";
+        bootstrap();
+      }).catch(() => bootstrap());
+      return;
+    }
+  }
   bootstrap();
 });

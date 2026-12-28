@@ -7,6 +7,6 @@
   "documentation": "https://github.com/gitedmond/google-wifi-api",
   "iot_class": "cloud_polling",
   "issue_tracker": "https://github.com/gitedmond/google-wifi-api/issues",
-  "requirements": ["gwifi>=0.5.2"],
-  "version": "0.5.2"
+  "requirements": ["gwifi>=0.6.0"],
+  "version": "0.6.0"
 }

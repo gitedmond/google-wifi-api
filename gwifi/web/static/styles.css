@@ -1108,3 +1108,56 @@ select.outlined-input { background: var(--md-sys-color-surface-container-lowest)
   .workspace-frame { padding: 0 10px 10px; }
   .sheet-inner { padding: 20px 18px 40px; }
 }
+
+/* Electron Native Desktop Titlebar Overlay */
+html.is-electron .top-app-bar {
+  -webkit-app-region: drag;
+  user-select: none;
+}
+html.is-electron .top-app-bar a,
+html.is-electron .top-app-bar button,
+html.is-electron .top-app-bar input,
+html.is-electron .top-app-bar .search-bar {
+  -webkit-app-region: no-drag;
+}
+html.is-electron.platform-win32 .top-app-bar,
+html.is-electron.platform-linux .top-app-bar {
+  padding-right: 152px;
+}
+html.is-electron.platform-darwin .top-app-bar {
+  padding-left: 84px;
+}
+
+.auth-google-box {
+  background: var(--md-sys-color-surface-container-low);
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 16px;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.auth-account-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--md-sys-color-surface-container-low);
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+.auth-manual-details summary {
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--md-sys-color-primary);
+  padding: 4px 0;
+  user-select: none;
+}
+.auth-manual-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-top: 8px;
+}

@@ -318,7 +318,16 @@ def create_app(
             "demo": demo,
             "auth_required": bool(required_token),
             "group_id": group_id or (demo_data.DEMO_GROUP_ID if demo else cfg.get("group_id") or None),
+            "email": None if demo else (cfg.get("email") or None),
         }
+
+    @app.post("/api/auth/signout", dependencies=[Depends(require_ui_token)])
+    def api_auth_signout() -> dict[str, Any]:
+        if demo:
+            return {"ok": True, "demo": True}
+        if cfg_path.exists():
+            cfg_path.unlink()
+        return {"ok": True, "signed_out": True}
 
     @app.post("/api/auth/exchange", dependencies=[Depends(require_ui_token)])
     def api_auth_exchange(req: AuthExchangeRequest) -> dict[str, Any]:

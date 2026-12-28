@@ -5,7 +5,7 @@
 [![GitHub Release](https://img.shields.io/github/v/release/gitedmond/google-wifi-api)](https://github.com/gitedmond/google-wifi-api/releases/latest)
 [![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue)](https://github.com/gitedmond/google-wifi-api/blob/main/LICENSE)
 
-Cross-platform Python CLI, local Material Design 3 Web Dashboard, standalone Desktop app, Home Assistant (HACS) integration, and MCP server for **Google Wifi** and **Nest Wifi** routers — without the Google Home mobile app.
+Cross-platform Python CLI, local Material Design 3 Web Dashboard, native Electron Desktop app, Home Assistant (HACS) integration, and MCP server for **Google Wifi** and **Nest Wifi** routers — without the Google Home mobile app.
 
 `gwifi` talks directly to Google's cloud Foyer API (`googlehomefoyer-pa.googleapis.com`) using both **REST v2** and **reverse-engineered Proto3 gRPC** (`NetworkSettingsService` **23/23**, `StationsService` **9/9**), plus the router's local HTTPS `:8443` `/api/v1/` WAN API.
 
@@ -101,7 +101,7 @@ preview = settings.set_dns(dry, cfg["group_id"], mode="custom", ipv4_servers=["1
 - **[AI Agent Guide (`AGENTS.md`)](https://github.com/gitedmond/google-wifi-api/blob/main/AGENTS.md)**
 - **[Reverse-Engineered Proto3 gRPC Schemas](https://github.com/gitedmond/google-wifi-api/blob/main/schemas/PHASE2_FINDINGS.md)**
 - **[API Audit](https://github.com/gitedmond/google-wifi-api/blob/main/API_AUDIT.md)**
-- **[Standalone Desktop Downloads (GitHub Releases)](https://github.com/gitedmond/google-wifi-api/releases/latest)**
+- **[Native Desktop Installers (Windows `.exe`, macOS `.dmg`, Linux `.AppImage`/`.deb`)](https://github.com/gitedmond/google-wifi-api/releases/latest)**
 - **[Issue Tracker](https://github.com/gitedmond/google-wifi-api/issues)**
 
 ---

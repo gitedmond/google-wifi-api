@@ -6,6 +6,8 @@ import ast
 import json
 from pathlib import Path
 
+from gwifi import __version__
+
 ROOT = Path(__file__).resolve().parent.parent
 COMP = ROOT / "custom_components" / "gwifi"
 
@@ -18,7 +20,7 @@ def test_hacs_and_manifest_valid():
     manifest = json.loads((COMP / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["domain"] == "gwifi"
     assert manifest["config_flow"] is True
-    assert manifest["version"] == "0.5.2"
+    assert manifest["version"] == __version__
     assert any(r.startswith("gwifi>=") for r in manifest["requirements"])
 
     strings = json.loads((COMP / "strings.json").read_text(encoding="utf-8"))

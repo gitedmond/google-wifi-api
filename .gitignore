@@ -15,3 +15,7 @@ dist/
 *.secret.json
 schemas/extracted_schemas.json
 gwifi-desktop.spec
+gwifi-server.spec
+desktop/node_modules/
+desktop/dist/
+desktop/resources/bin/
