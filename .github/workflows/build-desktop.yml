@@ -72,6 +72,7 @@ jobs:
             desktop/dist/*.dmg
             desktop/dist/*.AppImage
             desktop/dist/*.deb
+            desktop/dist/*.blockmap
             desktop/dist/latest*.yml
             desktop/dist/latest*.json
 
@@ -84,4 +85,5 @@ jobs:
             desktop/dist/*.dmg
             desktop/dist/*.AppImage
             desktop/dist/*.deb
+            desktop/dist/*.blockmap
             desktop/dist/latest*.yml
