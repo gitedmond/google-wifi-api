@@ -1,40 +1,40 @@
+/* Google Wifi / gwifi — Material Design 3 Control Panel */
+
 const state = {
+  health: null,
+  overview: null,
   devices: [],
   pauses: {},
   staticIps: {},
-  overview: null,
-  health: null,
+  usage: {},
+  usagePeriod: "day",
+  deviceFilter: "all",
+  includeMacs: false,
+  dnsMode: "custom",
+  wanMode: "dhcp",
+  dryRun: true,
+  searchQuery: "",
+  logs: [],
+  snackbarTimer: null,
 };
 
-function apiHeaders() {
-  const headers = { "Content-Type": "application/json" };
-  const tok = document.getElementById("ui-token-input").value.trim();
-  if (tok) headers["X-GWIFI-Token"] = tok;
-  return headers;
-}
+const TAB_NAMES = {
+  overview: "Wi-Fi",
+  devices: "Devices",
+  network: "Network settings",
+  wifi: "Wi-Fi networks",
+  family: "Family & privacy",
+  system: "Diagnostics",
+};
 
-async function apiFetch(url, options = {}) {
-  const resp = await fetch(url, { ...options, headers: { ...apiHeaders(), ...(options.headers || {}) } });
-  const text = await resp.text();
-  let data;
-  try { data = JSON.parse(text); } catch { data = { raw: text }; }
-  if (!resp.ok) {
-    throw new Error(data.detail || `HTTP ${resp.status}`);
-  }
-  return data;
-}
-
-function showOutput(label, data) {
-  const pre = document.getElementById("action-output");
-  pre.textContent = `[${new Date().toLocaleTimeString()}] ${label}\n` + JSON.stringify(data, null, 2);
-}
-
-function clearOutput() {
-  document.getElementById("action-output").textContent = "Cleared.";
-}
-
-function esc(s) {
-  return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function esc(value) {
+  return String(value ?? "").replace(/[&<>"']/g, (ch) => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;",
+  }[ch]));
 }
 
 function fmtMbps(bps) {
@@ -47,51 +47,279 @@ function csvList(id) {
   return document.getElementById(id).value.split(",").map((x) => x.trim()).filter(Boolean);
 }
 
-function switchTab(tab) {
-  document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.tab === tab));
-  document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.id === `tab-${tab}`));
-  const titles = {
-    overview: "Overview",
-    devices: "Devices",
-    network: "Advanced Network",
-    wifi: "Wi-Fi & Guest",
-    family: "Family & Privacy",
-    system: "System & Speed",
-  };
-  document.getElementById("page-title").textContent = titles[tab] || tab;
+function apiHeaders() {
+  const headers = { "Content-Type": "application/json" };
+  const tok = document.getElementById("ui-token-input").value.trim();
+  if (tok) headers["X-GWIFI-Token"] = tok;
+  return headers;
 }
 
-async function init() {
-  document.querySelectorAll(".nav-btn").forEach((b) => b.addEventListener("click", () => switchTab(b.dataset.tab)));
-  document.getElementById("btn-refresh").addEventListener("click", loadAll);
-  document.getElementById("btn-reload-devices").addEventListener("click", loadDevices);
-  document.getElementById("toggle-macs").addEventListener("change", loadDevices);
-  document.getElementById("device-search").addEventListener("input", renderDevices);
-  document.getElementById("btn-open-auth").addEventListener("click", () => document.getElementById("auth-modal").classList.remove("hidden"));
-  document.getElementById("btn-close-auth").addEventListener("click", () => document.getElementById("auth-modal").classList.add("hidden"));
-  document.getElementById("btn-submit-auth").addEventListener("click", submitAuth);
+async function apiFetch(url, options = {}) {
+  const resp = await fetch(url, {
+    ...options,
+    headers: { ...apiHeaders(), ...(options.headers || {}) },
+  });
+  const text = await resp.text();
+  let data;
+  try { data = JSON.parse(text); } catch { data = { raw: text }; }
+  if (!resp.ok) {
+    throw new Error(data.detail || `HTTP ${resp.status}`);
+  }
+  return data;
+}
 
+/* Theme */
+function applyTheme(theme) {
+  const next = theme === "dark" ? "dark" : "light";
+  document.documentElement.setAttribute("data-theme", next);
+  document.getElementById("theme-icon").textContent = next === "dark" ? "light_mode" : "dark_mode";
+  try { localStorage.setItem("gwifi_theme", next); } catch { /* ignore */ }
+}
+
+function toggleTheme() {
+  const current = document.documentElement.getAttribute("data-theme") || "light";
+  applyTheme(current === "dark" ? "light" : "dark");
+}
+
+/* Dry-run chip */
+function updateDryRunChip() {
+  const btn = document.getElementById("btn-dry-run-toggle");
+  btn.classList.toggle("selected", state.dryRun);
+  btn.setAttribute("aria-pressed", String(state.dryRun));
+}
+
+/* Snackbar & Inspector */
+function showSnackbar(message, showAction = false) {
+  const bar = document.getElementById("snackbar");
+  document.getElementById("snackbar-text").textContent = message;
+  document.getElementById("snackbar-action").classList.toggle("hidden", !showAction);
+  bar.classList.remove("hidden");
+  clearTimeout(state.snackbarTimer);
+  state.snackbarTimer = setTimeout(() => bar.classList.add("hidden"), 4500);
+}
+
+function recordLog(label, data, isError = false) {
+  state.logs.unshift({
+    time: new Date().toLocaleTimeString(),
+    label,
+    data,
+    isError,
+  });
+  if (state.logs.length > 25) state.logs.pop();
+  renderInspector();
+}
+
+function renderInspector() {
+  const body = document.getElementById("inspector-body");
+  if (!state.logs.length) {
+    body.innerHTML = '<div class="empty-state">No actions executed yet. Toggle <strong>Dry-run</strong> in the top bar to preview payloads safely.</div>';
+    return;
+  }
+  body.innerHTML = state.logs.map((entry) => {
+    const badge = entry.isError
+      ? '<span class="badge badge-sm pill-err">Error</span>'
+      : (entry.data?.dry_run ? '<span class="badge badge-sm pill-info">Preview</span>' : '<span class="badge badge-sm pill-ok">OK</span>');
+    return `<div class="log-entry">
+      <div class="log-entry-head">
+        <span>${esc(entry.label)}</span>
+        <span class="row-gap">${badge}<span class="muted">${esc(entry.time)}</span></span>
+      </div>
+      <pre>${esc(JSON.stringify(entry.data, null, 2))}</pre>
+    </div>`;
+  }).join("");
+}
+
+function openInspector() {
+  document.getElementById("inspector-backdrop").classList.remove("hidden");
+  document.getElementById("inspector-sheet").classList.remove("hidden");
+}
+
+function closeInspector() {
+  document.getElementById("inspector-backdrop").classList.add("hidden");
+  document.getElementById("inspector-sheet").classList.add("hidden");
+}
+
+function clearInspector() {
+  state.logs = [];
+  renderInspector();
+}
+
+/* M3 Dialog Helpers (no native alert/confirm/prompt) */
+function openDialog({ icon = "", title, bodyHtml, actions }) {
+  const iconWrap = document.getElementById("dialog-icon-wrap");
+  if (icon) {
+    document.getElementById("dialog-icon").textContent = icon;
+    iconWrap.classList.remove("hidden");
+  } else {
+    iconWrap.classList.add("hidden");
+  }
+  document.getElementById("dialog-title").textContent = title;
+  document.getElementById("dialog-body").innerHTML = bodyHtml;
+  const actionsEl = document.getElementById("dialog-actions");
+  actionsEl.innerHTML = "";
+  actions.forEach((act) => {
+    const btn = document.createElement("button");
+    btn.className = `btn ${act.cls || "btn-text"}`;
+    btn.textContent = act.label;
+    btn.onclick = () => act.onClick();
+    actionsEl.appendChild(btn);
+  });
+  document.getElementById("m3-dialog-backdrop").classList.remove("hidden");
+}
+
+function closeDialog() {
+  document.getElementById("m3-dialog-backdrop").classList.add("hidden");
+}
+
+function confirmAction({ icon = "warning", title, message, confirmLabel = "Apply", danger = false }) {
+  return new Promise((resolve) => {
+    openDialog({
+      icon,
+      title,
+      bodyHtml: `<p style="margin:0">${esc(message)}</p>`,
+      actions: [
+        { label: "Cancel", cls: "btn-text", onClick: () => { closeDialog(); resolve(false); } },
+        { label: confirmLabel, cls: danger ? "btn-danger-tonal" : "btn-filled", onClick: () => { closeDialog(); resolve(true); } },
+      ],
+    });
+  });
+}
+
+/* Navigation */
+function switchTab(tab) {
+  if (!TAB_NAMES[tab]) return;
+  document.querySelectorAll(".nav-item").forEach((el) => el.classList.toggle("active", el.dataset.tab === tab));
+  document.querySelectorAll(".tab-view").forEach((el) => el.classList.toggle("active", el.id === `tab-${tab}`));
+  document.getElementById("nav-drawer").classList.remove("open");
+  document.getElementById("main-sheet").scrollTop = 0;
+}
+
+/* Action Runner */
+async function runAction(label, url, body, { method = "POST", refreshAfter = false } = {}) {
+  try {
+    const res = await apiFetch(url, { method, body: JSON.stringify(body) });
+    recordLog(label, res, false);
+    const prefix = res.dry_run ? "Preview ready" : "Done";
+    showSnackbar(`${prefix}: ${label}`, true);
+    if (refreshAfter && !res.dry_run) {
+      await loadAll();
+    }
+    return res;
+  } catch (err) {
+    recordLog(label, { error: err.message }, true);
+    showSnackbar(`Failed: ${err.message}`, true);
+    return null;
+  }
+}
+
+/* Device Icon Helper */
+function deviceIcon(station) {
+  const txt = `${station.friendlyName || ""} ${station.curatedOuiName || ""} ${station.friendlyType || ""}`.toLowerCase();
+  if (/iphone|android|phone|pixel|galaxy/.test(txt)) return "smartphone";
+  if (/watch|wear/.test(txt)) return "watch";
+  if (/ipad|tablet/.test(txt)) return "tablet";
+  if (/tv|roku|chromecast|apple\s*tv|fire|shield|bravia/.test(txt)) return "tv";
+  if (/dns|pi-?hole|adguard|brain/.test(txt)) return "dns";
+  if (/server|nas|proxmox|linux|uatu|ubuntu|debian/.test(txt)) return "storage";
+  if (/printer|epson|hp|canon|brother/.test(txt)) return "print";
+  if (/pc|desktop|laptop|macbook|dell|workstation|imac/.test(txt)) return "computer";
+  if (/camera|nest\s*cam|doorbell/.test(txt)) return "videocam";
+  if (/speaker|homepod|sonos|nest\s*hub|echo/.test(txt)) return "speaker";
+  if (/xbox|playstation|ps5|switch|nintendo|steam/.test(txt)) return "sports_esports";
+  return "devices_other";
+}
+
+function bandLabel(raw) {
+  const s = String(raw || "").toUpperCase();
+  if (!s || s.includes("NOT_APPLICABLE") || s.includes("UNKNOWN") || s.includes("UNSPECIFIED")) return "";
+  if (s.includes("ETHERNET") || s.includes("WIRED")) return "Ethernet";
+  if (s.includes("6")) return "6 GHz";
+  if (s.includes("5")) return "5 GHz";
+  if (s.includes("2")) return "2.4 GHz";
+  return raw;
+}
+
+function toggleSecret(inputId, btn) {
+  const inp = document.getElementById(inputId);
+  const show = inp.type === "password";
+  inp.type = show ? "text" : "password";
+  btn.querySelector(".material-symbols-rounded").textContent = show ? "visibility_off" : "visibility";
+}
+
+/* Auth Dialog */
+function openAuthDialog() {
+  openDialog({
+    icon: "account_circle",
+    title: "Sign in to Google Wifi",
+    bodyHtml: `
+      <ol>
+        <li>Open <code>https://accounts.google.com/EmbeddedSetup</code> in your browser.</li>
+        <li>Sign in with the Google account that owns your Wi-Fi network and select <strong>I agree</strong> (the page may hang).</li>
+        <li>Open DevTools → Application → Cookies and copy <code>oauth_token</code> (<code>oauth2_4/...</code>).</li>
+      </ol>
+      <label class="field">
+        <span class="field-label">Google account email</span>
+        <input id="dlg-auth-email" class="outlined-input" placeholder="you@example.com" />
+      </label>
+      <label class="field">
+        <span class="field-label">One-time oauth_token</span>
+        <input id="dlg-auth-token" type="password" class="outlined-input" placeholder="oauth2_4/..." />
+      </label>
+      <p class="body-small muted">Credentials are exchanged once and stored locally in <code>~/.config/gwifi/config.json</code>.</p>
+    `,
+    actions: [
+      { label: "Cancel", cls: "btn-text", onClick: closeDialog },
+      { label: "Sign in", cls: "btn-filled", onClick: submitAuthDialog },
+    ],
+  });
+}
+
+async function submitAuthDialog() {
+  const email = document.getElementById("dlg-auth-email").value.trim();
+  const oauth_token = document.getElementById("dlg-auth-token").value.trim();
+  try {
+    const res = await apiFetch("/api/auth/exchange", {
+      method: "POST",
+      body: JSON.stringify({ email, oauth_token }),
+    });
+    recordLog("Sign in", res);
+    closeDialog();
+    showSnackbar("Signed in successfully", true);
+    await bootstrap();
+  } catch (err) {
+    recordLog("Sign in", { error: err.message }, true);
+    showSnackbar(`Sign-in failed: ${err.message}`, true);
+  }
+}
+
+/* Initialization */
+async function bootstrap() {
   try {
     state.health = await apiFetch("/api/health");
-    document.getElementById("version-badge").textContent = `gwifi v${state.health.version}`;
-    const pill = document.getElementById("mode-pill");
+    document.getElementById("version-badge").textContent = `v${state.health.version}`;
+    document.getElementById("demo-badge").classList.toggle("hidden", !state.health.demo);
+    document.getElementById("ui-token-input").classList.toggle("hidden", !state.health.auth_required);
+
+    const dot = document.getElementById("conn-dot");
+    const label = document.getElementById("conn-label");
     if (state.health.demo) {
-      pill.textContent = "Demo Mode";
-      pill.className = "pill warn";
+      dot.className = "status-dot warn";
+      label.textContent = "Demo";
     } else if (state.health.configured) {
-      pill.textContent = "Connected";
-      pill.className = "pill ok";
+      dot.className = "status-dot online";
+      label.textContent = "Connected";
     } else {
-      pill.textContent = "Not Signed In";
-      pill.className = "pill err";
-      document.getElementById("auth-modal").classList.remove("hidden");
+      dot.className = "status-dot err";
+      label.textContent = "Sign in";
+      openAuthDialog();
     }
-    if (state.health.auth_required) {
-      document.getElementById("ui-token-input").classList.remove("hidden");
+
+    if (state.health.configured) {
+      await loadAll();
     }
-    if (state.health.configured) await loadAll();
   } catch (err) {
-    showOutput("Health Error", { error: err.message });
+    recordLog("Health check", { error: err.message }, true);
+    showSnackbar(`Could not reach backend: ${err.message}`, true);
   }
 }
 
@@ -99,6 +327,7 @@ async function loadAll() {
   await Promise.allSettled([loadOverview(), loadDevices(), loadUsage(), loadSystem()]);
 }
 
+/* Data Loaders */
 async function loadOverview() {
   try {
     const data = await apiFetch("/api/overview");
@@ -111,53 +340,97 @@ async function loadOverview() {
     const wlan = gs.wlanSettings || {};
     const guest = gs.guestWirelessSettings || {};
     const wpa3 = gs.wpa3Settings || {};
+    const privacy = gs.otherSettings?.dataCollectionSettings || {};
+    const aps = grp.accessPoints || [];
+    const traffic = data.metrics?.groupTraffic || {};
+
     const wanRaw = data.status?.wanConnectionStatus;
     const wanOnline = typeof wanRaw === "string"
       ? wanRaw.toUpperCase().includes("ONLINE")
       : Boolean(wanRaw?.online);
-    const wanLabel = typeof wanRaw === "string" ? wanRaw.replace(/^WAN_/, "") : (wanOnline ? "ONLINE" : "OFFLINE");
-    const traffic = data.metrics?.groupTraffic || {};
-    const aps = grp.accessPoints || [];
+    const wanLabel = wanOnline ? "Online" : "Offline";
 
-    document.getElementById("kpi-grid").innerHTML = [
-      ["WAN Status", wanLabel],
-      ["Down / Up", `${fmtMbps(traffic.receiveSpeedBps)} / ${fmtMbps(traffic.transmitSpeedBps)}`],
-      ["Mesh Nodes", `${aps.length} AP(s)`],
-      ["Primary SSID", wlan.privateSsid || "—"],
-    ].map(([l, v]) => `<div class="kpi"><div class="kpi-label">${esc(l)}</div><div class="kpi-val">${esc(v)}</div></div>`).join("");
+    document.getElementById("nav-group-label").textContent = wlan.privateSsid || data.group_id || "Connected";
+    document.getElementById("overview-subtitle").textContent = `${wlan.privateSsid || "Google Wifi"} · ${aps.length} mesh point${aps.length === 1 ? "" : "s"}`;
+    const heroPill = document.getElementById("hero-status-pill");
+    heroPill.textContent = wanLabel;
+    heroPill.className = `status-pill ${wanOnline ? "pill-ok" : "pill-err"}`;
 
+    const circle = document.getElementById("hero-icon-circle");
+    circle.classList.toggle("offline", !wanOnline);
+    document.getElementById("hero-headline").textContent = wanOnline ? "Your network is online" : "Network offline";
+    document.getElementById("hero-detail").textContent =
+      `${wlan.privateSsid || "Wi-Fi"} · DNS: ${dns.dnsMode || "AUTO"}${(dns.servers || []).length ? ` (${dns.servers.join(", ")})` : ""}`;
+    document.getElementById("hero-down").textContent = fmtMbps(traffic.receiveSpeedBps);
+    document.getElementById("hero-up").textContent = fmtMbps(traffic.transmitSpeedBps);
+
+    // Mesh Points
     const apStatuses = Object.fromEntries((data.status?.apStatuses || []).map((s) => [s.apId, s]));
+    document.getElementById("points-count-label").textContent = `${aps.length} total`;
     document.getElementById("ap-list").innerHTML = aps.map((ap) => {
       const p = ap.accessPointProperties || {};
+      const light = ap.accessPointSettings?.lightingSettings || {};
       const name = ap.accessPointSettings?.accessPointOtherSettings?.apName || ap.id;
-      const role = p.isGroupRoot ? "Root" : "Mesh Leaf";
-      const stRaw = apStatuses[ap.id]?.apState || "UNKNOWN";
-      const st = String(stRaw).replace(/^AP_/, "");
-      const cls = st === "ONLINE" ? "ok" : "warn";
-      return `<div class="ap-item">
-        <div class="ap-top"><strong>${esc(name)}</strong><span class="pill ${cls}">${esc(st)}</span></div>
-        <div class="muted small">${esc(role)} · ${esc(p.ipAddress || "?")} · FW ${esc(p.firmwareVersion || "?")}</div>
+      const role = p.isGroupRoot ? "Primary router" : "Mesh point";
+      const stRaw = String(apStatuses[ap.id]?.apState || "UNKNOWN").replace(/^AP_/, "");
+      const isOnline = stRaw === "ONLINE";
+      const intensity = Number(light.intensity ?? 30);
+      return `<div class="point-card">
+        <div class="point-top">
+          <div class="point-icon"><span class="material-symbols-rounded">${p.isGroupRoot ? "router" : "wifi_tethering"}</span></div>
+          <div class="point-info">
+            <div class="point-name">${esc(name)}</div>
+            <div class="point-sub">${esc(role)} · ${esc(p.ipAddress || "?")}</div>
+            <div class="point-sub">Firmware ${esc(p.firmwareVersion || "?")}</div>
+          </div>
+          <span class="badge ${isOnline ? "pill-ok" : "pill-warn"}">${esc(isOnline ? "Online" : stRaw)}</span>
+        </div>
+        <div class="point-slider-row">
+          <span class="material-symbols-rounded" title="LED brightness">light_mode</span>
+          <input type="range" min="0" max="100" value="${intensity}" class="m3-slider"
+            oninput="this.nextElementSibling.textContent=this.value+'%'"
+            onchange="submitLighting('${esc(ap.id)}', Number(this.value))" aria-label="LED brightness for ${esc(name)}" />
+          <span class="slider-val">${intensity}%</span>
+          <button class="icon-btn icon-btn-sm" title="Restart ${esc(name)}" onclick="requestReboot('${esc(ap.id)}', '${esc(name)}')">
+            <span class="material-symbols-rounded">restart_alt</span>
+          </button>
+        </div>
       </div>`;
-    }).join("") || '<div class="muted">No APs found.</div>';
+    }).join("") || '<div class="empty-state">No access points found.</div>';
 
+    // Network Summary
     const guestOn = Boolean(guest.enabled ?? guest.guestWirelessEnabled ?? wlan.guestEnabled);
     const wpa3On = Boolean(wpa3.enabled ?? wlan.wpa3Enabled);
     const ipv6On = Boolean(wanCfg.ipv6Enabled ?? lan.ipv6Enabled);
     const upnpOn = Boolean(wanCfg.upnpEnabled ?? lan.upnpEnabled);
     document.getElementById("config-summary").innerHTML = [
-      ["DNS Mode", `${dns.dnsMode || "?"} (${(dns.servers || []).join(", ") || "auto"})`],
-      ["LAN Subnet", `${lan.ipAddress || "?"} / ${lan.netmask || "?"}`],
-      ["DHCP Pool", `${lan.dhcpPoolBegin || "?"} – ${lan.dhcpPoolEnd || "?"}`],
-      ["IPv6 / UPnP", `IPv6: ${ipv6On ? "On" : "Off"} · UPnP: ${upnpOn ? "On" : "Off"}`],
-      ["WPA3", wpa3On ? "Enabled" : "Disabled"],
-      ["Guest Wi-Fi", guestOn ? (guest.guestSsid || wlan.guestSsid || "On") : "Disabled"],
-    ].map(([k, v]) => `<div class="cfg-item"><div class="kpi-label">${esc(k)}</div><div>${esc(v)}</div></div>`).join("");
+      ["DNS mode", `${dns.dnsMode || "AUTO"}${(dns.servers || []).length ? ` · ${dns.servers.join(", ")}` : ""}`],
+      ["Router IP", `${lan.ipAddress || "—"} / ${lan.netmask || "—"}`],
+      ["DHCP pool", `${lan.dhcpPoolBegin || "—"} – ${lan.dhcpPoolEnd || "—"}`],
+      ["IPv6", ipv6On ? "On" : "Off"],
+      ["UPnP", upnpOn ? "On" : "Off"],
+      ["WPA3", wpa3On ? "On" : "Off"],
+      ["Guest Wi-Fi", guestOn ? (guest.guestSsid || "On") : "Off"],
+    ].map(([k, v]) => `<div class="kv-row"><span class="kv-key">${esc(k)}</span><span class="kv-val">${esc(v)}</span></div>`).join("");
 
-    if (data.local_status) {
-      document.getElementById("local-status-pre").textContent = JSON.stringify(data.local_status, null, 2);
+    // Sync controls silently with live state
+    setDnsModeUI(String(dns.dnsMode || "CUSTOM").toLowerCase().includes("custom") ? "custom" : (String(dns.dnsMode || "").toLowerCase().includes("isp") ? "isp" : "auto"));
+    if ((dns.servers || []).length && !document.getElementById("dns-v4").value) {
+      document.getElementById("dns-v4").value = dns.servers.join(", ");
     }
+    document.getElementById("sw-ipv6").checked = ipv6On;
+    document.getElementById("sw-upnp").checked = upnpOn;
+    document.getElementById("sw-wpa3").checked = wpa3On;
+    document.getElementById("guest-enabled").checked = guestOn;
+    document.getElementById("priv-cloud").checked = Boolean(privacy.backgroundDataCollectionOptIn ?? true);
+    document.getElementById("priv-anon").checked = Boolean(privacy.anonymousStatsOptIn ?? false);
+    document.getElementById("priv-nlos").checked = Boolean(privacy.nlosStatsOptIn ?? false);
+
     if (wlan.privateSsid && !document.getElementById("wifi-ssid").value) {
       document.getElementById("wifi-ssid").value = wlan.privateSsid;
+    }
+    if (guest.guestSsid && !document.getElementById("guest-ssid").value) {
+      document.getElementById("guest-ssid").value = guest.guestSsid;
     }
     if (lan.ipAddress && !document.getElementById("lan-ip").value) {
       document.getElementById("lan-ip").value = lan.ipAddress;
@@ -165,145 +438,324 @@ async function loadOverview() {
       document.getElementById("lan-start").value = lan.dhcpPoolBegin || "";
       document.getElementById("lan-end").value = lan.dhcpPoolEnd || "";
     }
+
+    // Labels
+    const sets = gs.familyHubSettings?.stationSets || gs.stationSets || [];
+    renderLabels(sets);
+
+    // Local router status
+    renderLocalStatus(data.local_status);
   } catch (err) {
-    showOutput("Overview Error", { error: err.message });
+    recordLog("Overview", { error: err.message }, true);
+    showSnackbar(`Overview error: ${err.message}`, true);
   }
+}
+
+function renderLocalStatus(ls) {
+  const tiles = document.getElementById("local-status-tiles");
+  const pre = document.getElementById("local-status-pre");
+  if (!ls) {
+    tiles.innerHTML = '<div class="body-small muted">Local router API unreachable from this host.</div>';
+    pre.textContent = "Unavailable";
+    return;
+  }
+  const items = [
+    ["Setup state", ls.setupState || "—"],
+    ["Firmware", ls.software?.softwareVersion || "—"],
+    ["Channel", ls.software?.updateChannel || "—"],
+    ["Model", ls.system?.modelId || "—"],
+    ["WAN IP method", ls.wan?.ipMethod || "—"],
+    ["WAN link", ls.wan?.online ? "Online" : "Offline"],
+    ["Local DNS", `${ls.dns?.mode || "—"} ${(ls.dns?.servers || []).join(", ")}`.trim()],
+    ["Uptime", ls.system?.uptime ? `${Math.round(ls.system.uptime / 3600)}h` : "—"],
+  ];
+  tiles.innerHTML = items.map(([k, v]) => `<div class="kv-tile"><div class="kv-tile-label">${esc(k)}</div><div class="kv-tile-val">${esc(v)}</div></div>`).join("");
+  pre.textContent = JSON.stringify(ls, null, 2);
+}
+
+function toggleLocalJson() {
+  document.getElementById("local-status-pre").classList.toggle("hidden");
+}
+
+function renderLabels(sets) {
+  const el = document.getElementById("labels-list");
+  if (!sets.length) {
+    el.innerHTML = '<div class="empty-state">No Family Wi-Fi labels yet.</div>';
+    return;
+  }
+  el.innerHTML = sets.map((s) => `
+    <div class="list-row">
+      <div class="row-leading"><span class="material-symbols-rounded">label</span></div>
+      <div class="row-content">
+        <div class="row-title">${esc(s.name || s.id)}</div>
+        <div class="row-sub">${esc(s.id)} · ${(s.members || []).length} device(s)</div>
+      </div>
+      <div class="row-actions">
+        <button class="icon-btn icon-btn-sm" title="Delete label" onclick="deleteLabel('${esc(s.id)}', '${esc(s.name || s.id)}')">
+          <span class="material-symbols-rounded">delete</span>
+        </button>
+      </div>
+    </div>
+  `).join("");
 }
 
 async function loadUsage() {
   try {
     const data = await apiFetch("/api/usage");
-    const u = data.usage || {};
-    const maxGb = Math.max(u.day?.total_gb || 0, u.week?.total_gb || 0, u.month?.total_gb || 0, 1);
-    document.getElementById("usage-bars").innerHTML = ["day", "week", "month"].map((p) => {
-      const b = u[p] || { tx_gb: 0, rx_gb: 0, total_gb: 0 };
-      const pct = Math.min(100, Math.round((b.total_gb / maxGb) * 100));
-      return `<div class="bar-wrap">
-        <div class="bar-meta"><strong style="text-transform:capitalize">${p}</strong><span>${b.total_gb} GB (↓ ${b.rx_gb} / ↑ ${b.tx_gb})</span></div>
-        <div class="bar-track"><div class="bar-fill" style="width:${pct}%"></div></div>
-      </div>`;
-    }).join("");
+    state.usage = data.usage || {};
+    renderUsage();
   } catch (err) {
-    document.getElementById("usage-bars").innerHTML = `<div class="muted">${esc(err.message)}</div>`;
+    document.getElementById("usage-total-value").textContent = "—";
+    document.getElementById("usage-total-unit").textContent = err.message;
   }
+}
+
+function renderUsage() {
+  const b = state.usage[state.usagePeriod] || { tx_gb: 0, rx_gb: 0, total_gb: 0 };
+  const total = Number(b.total_gb || 0);
+  const rx = Number(b.rx_gb || 0);
+  const tx = Number(b.tx_gb || 0);
+  const denom = Math.max(rx + tx, 0.001);
+  document.getElementById("usage-total-value").textContent = `${total.toFixed(1)} GB`;
+  document.getElementById("usage-total-unit").textContent =
+    state.usagePeriod === "day" ? "last 24 hours" : (state.usagePeriod === "week" ? "last 7 days" : "last 30 days");
+  document.getElementById("usage-bar-down").style.width = `${Math.round((rx / denom) * 100)}%`;
+  document.getElementById("usage-bar-up").style.width = `${Math.round((tx / denom) * 100)}%`;
+  document.getElementById("usage-down-label").textContent = `${rx.toFixed(1)} GB`;
+  document.getElementById("usage-up-label").textContent = `${tx.toFixed(1)} GB`;
 }
 
 async function loadDevices() {
   try {
-    const macs = document.getElementById("toggle-macs").checked;
-    const data = await apiFetch(`/api/devices?macs=${macs ? "true" : "false"}`);
+    const data = await apiFetch(`/api/devices?macs=${state.includeMacs ? "true" : "false"}`);
     state.devices = data.stations || [];
     state.pauses = data.pauses || {};
     state.staticIps = data.static_ips || {};
     renderDevices();
+    renderStaticIps();
   } catch (err) {
-    showOutput("Devices Error", { error: err.message });
+    recordLog("Devices", { error: err.message }, true);
+    showSnackbar(`Devices error: ${err.message}`, true);
   }
 }
 
 function renderDevices() {
-  const q = document.getElementById("device-search").value.trim().toLowerCase();
-  const rows = state.devices.filter((s) => {
-    const blob = `${s.friendlyName || ""} ${s.ipAddress || ""} ${s.wirelessBand || ""} ${s.id || ""} ${s.macAddress || ""}`.toLowerCase();
-    return !q || blob.includes(q);
-  });
-  document.getElementById("devices-tbody").innerHTML = rows.map((s) => {
+  const q = state.searchQuery.trim().toLowerCase();
+  const onlineCount = state.devices.filter((s) => s.connected).length;
+  document.getElementById("nav-device-count").textContent = state.devices.length ? `${onlineCount}` : "";
+  document.getElementById("devices-subtitle").textContent = `${onlineCount} online · ${state.devices.length} total`;
+
+  const filtered = state.devices.filter((s) => {
     const paused = Boolean(state.pauses[s.id]);
-    const stIp = state.staticIps[s.id] || "—";
-    const statusPill = paused
-      ? '<span class="pill warn">Paused</span>'
-      : (s.connected ? '<span class="pill ok">Online</span>' : '<span class="pill">Offline</span>');
-    return `<tr>
-      <td><strong>${esc(s.friendlyName || "unnamed")}</strong><div class="muted small">${esc(s.id)}${s.macAddress ? " · " + esc(s.macAddress) : ""}</div></td>
-      <td>${esc(s.ipAddress || "—")}</td>
-      <td>${esc(s.wirelessBand || "—")}</td>
-      <td>${statusPill}</td>
-      <td>${esc(stIp)}</td>
-      <td><div class="row">
-        <button class="btn btn-ghost btn-sm" onclick="quickPause('${esc(s.id)}', ${!paused})">${paused ? "Resume" : "Pause"}</button>
-        <button class="btn btn-ghost btn-sm" onclick="quickPrioritize('${esc(s.id)}')">Prioritize</button>
-        <button class="btn btn-ghost btn-sm" onclick="quickRename('${esc(s.id)}', '${esc(s.friendlyName || "")}')">Rename</button>
-      </div></td>
-    </tr>`;
-  }).join("") || '<tr><td colspan="6" class="muted">No matching devices.</td></tr>';
+    const hasStatic = Boolean(state.staticIps[s.id]);
+    const band = String(s.wirelessBand || "").toUpperCase();
+    const isEth = band.includes("ETHERNET") || band.includes("WIRED");
+
+    if (state.deviceFilter === "online" && !s.connected) return false;
+    if (state.deviceFilter === "offline" && s.connected) return false;
+    if (state.deviceFilter === "static" && !hasStatic) return false;
+    if (state.deviceFilter === "paused" && !paused) return false;
+    if (state.deviceFilter === "ethernet" && !isEth) return false;
+    if (state.deviceFilter === "wifi" && isEth) return false;
+
+    if (!q) return true;
+    const blob = `${s.friendlyName || ""} ${s.curatedOuiName || ""} ${s.ipAddress || ""} ${s.wirelessBand || ""} ${s.id || ""} ${s.macAddress || ""}`.toLowerCase();
+    return blob.includes(q);
+  });
+
+  const el = document.getElementById("devices-list");
+  if (!filtered.length) {
+    el.innerHTML = '<div class="empty-state">No devices match your current filter.</div>';
+    return;
+  }
+
+  el.innerHTML = filtered.map((s) => {
+    const paused = Boolean(state.pauses[s.id]);
+    const stIp = state.staticIps[s.id] || "";
+    const leadingCls = paused ? "paused" : (s.connected ? "online" : "");
+    const band = bandLabel(s.wirelessBand);
+    const bandPart = band ? ` · ${band}` : "";
+    const vendor = s.curatedOuiName ? ` · ${s.curatedOuiName}` : "";
+    const mac = s.macAddress ? ` · ${s.macAddress}` : "";
+    const name = s.friendlyName || s.curatedOuiName || "Unnamed device";
+
+    return `<div class="list-row">
+      <div class="row-leading ${leadingCls}">
+        <span class="material-symbols-rounded">${deviceIcon(s)}</span>
+      </div>
+      <div class="row-content">
+        <div class="row-title-line">
+          <span class="row-title">${esc(name)}</span>
+          ${paused ? '<span class="badge badge-sm pill-warn">Paused</span>' : ""}
+          ${stIp ? `<span class="badge badge-sm pill-info">Static ${esc(stIp)}</span>` : ""}
+          ${!s.connected && !paused ? '<span class="badge badge-sm">Offline</span>' : ""}
+        </div>
+        <div class="row-sub">${esc(s.ipAddress || "No IP")}${esc(bandPart)}${esc(vendor)}${esc(mac)}</div>
+      </div>
+      <div class="row-actions">
+        <button class="icon-btn icon-btn-sm ${paused ? "active" : ""}" title="${paused ? "Resume device" : "Pause device"}"
+          onclick="actionPause('${esc(s.id)}', ${!paused})">
+          <span class="material-symbols-rounded">${paused ? "play_arrow" : "pause"}</span>
+        </button>
+        <button class="icon-btn icon-btn-sm" title="Prioritize for 1 hour"
+          onclick="actionPrioritize('${esc(s.id)}')">
+          <span class="material-symbols-rounded">bolt</span>
+        </button>
+        <button class="icon-btn icon-btn-sm" title="Assign or remove static IP"
+          onclick="openStaticIpDialog('${esc(s.id)}', '${esc(stIp || s.ipAddress || "")}', '${esc(name)}')">
+          <span class="material-symbols-rounded">pin_drop</span>
+        </button>
+        <button class="icon-btn icon-btn-sm" title="Rename device"
+          onclick="openRenameDialog('${esc(s.id)}', '${esc(name)}')">
+          <span class="material-symbols-rounded">edit</span>
+        </button>
+      </div>
+    </div>`;
+  }).join("");
+}
+
+function renderStaticIps() {
+  const el = document.getElementById("static-ip-list");
+  const entries = Object.entries(state.staticIps);
+  if (!entries.length) {
+    el.innerHTML = '<div class="empty-state">No static IP reservations configured.</div>';
+    return;
+  }
+  const byId = Object.fromEntries(state.devices.map((d) => [d.id, d]));
+  el.innerHTML = entries.map(([sid, ip]) => {
+    const dev = byId[sid] || {};
+    const name = dev.friendlyName || dev.curatedOuiName || sid;
+    return `<div class="list-row">
+      <div class="row-leading online"><span class="material-symbols-rounded">${deviceIcon(dev)}</span></div>
+      <div class="row-content">
+        <div class="row-title">${esc(name)}</div>
+        <div class="row-sub">${esc(ip)} · ${esc(sid.slice(0, 16))}${sid.length > 16 ? "…" : ""}</div>
+      </div>
+      <div class="row-actions">
+        <button class="btn btn-text btn-sm" onclick="removeStaticIp('${esc(sid)}', '${esc(name)}')">Remove</button>
+      </div>
+    </div>`;
+  }).join("");
 }
 
 async function loadSystem() {
   try {
     const [ota, mr] = await Promise.all([apiFetch("/api/firmware/ota"), apiFetch("/api/mesh-results")]);
-    document.getElementById("ota-box").innerHTML = `<span class="pill ok">${esc(ota.status || "OK")}</span> ${esc(ota.title || "")} ${esc(ota.subtitle || "")}`;
+    const otaStatus = String(ota.status || "OK").replace(/_/g, " ");
+    document.getElementById("ota-box").innerHTML =
+      `<span class="badge pill-ok">${esc(otaStatus)}</span><span>${esc(ota.title || "Software up to date")} ${esc(ota.subtitle || "")}</span>`;
     const results = mr.results || [];
+    const aps = (state.overview?.groups?.groups?.[0]?.accessPoints || []);
+    const apNames = Object.fromEntries(
+      aps.map((a) => [a.id, a.accessPointSettings?.accessPointOtherSettings?.apName || a.id])
+    );
     document.getElementById("mesh-results-box").innerHTML = results.length
-      ? results.map((r) => `<div><strong>${esc(r.client_ap_id)}</strong>: ${esc(r.receive_mbps)} Mbps</div>`).join("")
-      : "No recent mesh speed results.";
+      ? results.map((r) => {
+          const mbps = Number(r.receive_mbps || 0);
+          const q = mbps >= 150 ? ["Great", "pill-ok"] : (mbps >= 60 ? ["OK", "pill-warn"] : ["Weak", "pill-err"]);
+          return `<div class="diag-row">
+            <div>
+              <div class="row-title">${esc(apNames[r.client_ap_id] || r.client_ap_id)}</div>
+              <div class="row-sub">${mbps.toFixed(1)} Mbps backhaul</div>
+            </div>
+            <span class="badge ${q[1]}">${q[0]}</span>
+          </div>`;
+        }).join("")
+      : '<div class="body-small muted">No recent mesh test results.</div>';
   } catch (err) {
     document.getElementById("ota-box").textContent = err.message;
   }
 }
 
-async function submitAuth() {
-  try {
-    const data = await apiFetch("/api/auth/exchange", {
-      method: "POST",
-      body: JSON.stringify({
-        email: document.getElementById("auth-email").value.trim(),
-        oauth_token: document.getElementById("auth-token").value.trim(),
-      }),
-    });
-    showOutput("Signed In", data);
-    document.getElementById("auth-modal").classList.add("hidden");
-    await init();
-  } catch (err) {
-    showOutput("Sign-In Error", { error: err.message });
-  }
-}
-
-async function postAction(label, url, body, method = "POST") {
-  try {
-    const res = await apiFetch(url, { method, body: JSON.stringify(body) });
-    showOutput(label, res);
-  } catch (err) {
-    showOutput(`${label} Error`, { error: err.message });
-  }
-}
-
-function submitDns(dryRun) {
-  postAction(`DNS (${dryRun ? "dry-run" : "apply"})`, "/api/actions/dns", {
-    mode: document.getElementById("dns-mode").value,
-    ipv4_servers: csvList("dns-v4"),
-    ipv6_servers: csvList("dns-v6"),
-    dry_run: dryRun,
-    wait: !dryRun,
+/* Form & Action Handlers */
+function setDnsModeUI(mode) {
+  state.dnsMode = mode;
+  document.querySelectorAll("#dns-mode-group .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.dnsMode === mode);
   });
+  document.getElementById("dns-custom-fields").classList.toggle("hidden", mode !== "custom");
 }
 
-function submitToggle(setting, enabled, dryRun) {
-  if (!dryRun && !confirm(`Set ${setting} = ${enabled ? "ON" : "OFF"} on your router?`)) return;
-  postAction(`Toggle ${setting}`, "/api/actions/toggle", { setting, enabled, dry_run: dryRun, wait: !dryRun });
-}
-
-function submitPortForward(dryRun) {
-  postAction(`Port Forward (${dryRun ? "dry-run" : "apply"})`, "/api/actions/port-forward", {
-    ip: document.getElementById("pf-ip").value.trim(),
-    wan_start: Number(document.getElementById("pf-ws").value),
-    wan_end: Number(document.getElementById("pf-we").value || document.getElementById("pf-ws").value),
-    lan_start: Number(document.getElementById("pf-ls").value || document.getElementById("pf-ws").value),
-    protocol: document.getElementById("pf-proto").value,
-    dry_run: dryRun,
-    wait: !dryRun,
+function setWanModeUI(mode) {
+  state.wanMode = mode;
+  document.querySelectorAll("#wan-mode-group .seg-btn").forEach((b) => {
+    b.classList.toggle("active", b.dataset.wanMode === mode);
   });
-}
-
-function toggleWanFields() {
-  const mode = document.getElementById("wan-mode").value;
   document.getElementById("wan-pppoe-fields").classList.toggle("hidden", mode !== "pppoe");
   document.getElementById("wan-static-fields").classList.toggle("hidden", mode !== "static");
 }
 
-function submitWan(dryRun) {
-  if (!dryRun && !confirm("Change router WAN configuration? This can disconnect internet access.")) return;
-  postAction(`WAN (${dryRun ? "dry-run" : "apply"})`, "/api/actions/wan", {
-    mode: document.getElementById("wan-mode").value,
+async function submitDns(dryRun) {
+  await runAction(`DNS (${state.dnsMode})`, "/api/actions/dns", {
+    mode: state.dnsMode,
+    ipv4_servers: state.dnsMode === "custom" ? csvList("dns-v4") : [],
+    ipv6_servers: state.dnsMode === "custom" ? csvList("dns-v6") : [],
+    dry_run: dryRun,
+    wait: !dryRun,
+  }, { refreshAfter: true });
+}
+
+async function onSwitchToggle(setting, inputEl) {
+  const enabled = inputEl.checked;
+  const dryRun = state.dryRun;
+  if (!dryRun && (setting === "bridge_mode" || setting === "wpa3" || setting === "bandwidth_160mhz")) {
+    const ok = await confirmAction({
+      icon: setting === "bridge_mode" ? "warning" : "tune",
+      title: `Turn ${enabled ? "on" : "off"} ${setting.replace(/_/g, " ")}?`,
+      message: setting === "bridge_mode"
+        ? "Bridge mode only works on a single standalone router and disables mesh routing."
+        : "This change may briefly disconnect wireless devices.",
+      confirmLabel: enabled ? "Turn on" : "Turn off",
+      danger: setting === "bridge_mode",
+    });
+    if (!ok) {
+      inputEl.checked = !enabled;
+      return;
+    }
+  }
+  const res = await runAction(`Toggle ${setting}`, "/api/actions/toggle", {
+    setting,
+    enabled,
+    dry_run: dryRun,
+    wait: !dryRun,
+  });
+  if (!res) inputEl.checked = !enabled;
+}
+
+async function submitLan(dryRun) {
+  if (!dryRun) {
+    const ok = await confirmAction({
+      icon: "lan",
+      title: "Update LAN & DHCP pool?",
+      message: "All wired and wireless clients will reconnect to renew DHCP leases.",
+      confirmLabel: "Save LAN",
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  await runAction("LAN settings", "/api/actions/lan", {
+    ip_address: document.getElementById("lan-ip").value.trim(),
+    netmask: document.getElementById("lan-mask").value.trim(),
+    dhcp_pool_begin: document.getElementById("lan-start").value.trim(),
+    dhcp_pool_end: document.getElementById("lan-end").value.trim(),
+    dry_run: dryRun,
+    wait: !dryRun,
+  }, { refreshAfter: true });
+}
+
+async function submitWan(dryRun) {
+  if (!dryRun) {
+    const ok = await confirmAction({
+      icon: "public",
+      title: "Change WAN configuration?",
+      message: "This writes directly to your root router (:8443) and can temporarily drop internet access.",
+      confirmLabel: "Apply WAN",
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  await runAction(`WAN (${state.wanMode})`, "/api/actions/wan", {
+    mode: state.wanMode,
     router_ip: document.getElementById("wan-router-ip").value.trim() || null,
     username: document.getElementById("wan-user").value.trim(),
     password: document.getElementById("wan-pass").value,
@@ -314,21 +766,18 @@ function submitWan(dryRun) {
   });
 }
 
-function submitLan(dryRun) {
-  if (!dryRun && !confirm("Change LAN subnet / DHCP pool? All LAN devices will reconnect.")) return;
-  postAction(`LAN (${dryRun ? "dry-run" : "apply"})`, "/api/actions/lan", {
-    ip_address: document.getElementById("lan-ip").value.trim(),
-    netmask: document.getElementById("lan-mask").value.trim(),
-    dhcp_pool_begin: document.getElementById("lan-start").value.trim(),
-    dhcp_pool_end: document.getElementById("lan-end").value.trim(),
-    dry_run: dryRun,
-    wait: !dryRun,
-  });
-}
-
-function submitWifi(dryRun) {
-  if (!dryRun && !confirm("Update primary Wi-Fi SSID/password? All wireless clients will disconnect.")) return;
-  postAction(`Primary Wi-Fi (${dryRun ? "dry-run" : "apply"})`, "/api/actions/wifi", {
+async function submitWifi(dryRun) {
+  if (!dryRun) {
+    const ok = await confirmAction({
+      icon: "wifi",
+      title: "Update primary Wi-Fi?",
+      message: "Every wireless device will disconnect until re-authenticated with the new SSID or password.",
+      confirmLabel: "Save Wi-Fi",
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  await runAction("Primary Wi-Fi", "/api/actions/wifi", {
     ssid: document.getElementById("wifi-ssid").value.trim(),
     psk: document.getElementById("wifi-psk").value,
     dry_run: dryRun,
@@ -336,19 +785,19 @@ function submitWifi(dryRun) {
   });
 }
 
-function submitGuestWifi(dryRun) {
-  postAction(`Guest Wi-Fi (${dryRun ? "dry-run" : "apply"})`, "/api/actions/guest-wifi", {
+async function submitGuestWifi(dryRun) {
+  await runAction("Guest Wi-Fi", "/api/actions/guest-wifi", {
     enabled: document.getElementById("guest-enabled").checked,
     ssid: document.getElementById("guest-ssid").value.trim(),
     psk: document.getElementById("guest-psk").value,
     shared_station_ids: csvList("guest-shared"),
     dry_run: dryRun,
     wait: !dryRun,
-  });
+  }, { refreshAfter: true });
 }
 
-function submitPrivacy(dryRun) {
-  postAction(`Privacy (${dryRun ? "dry-run" : "apply"})`, "/api/actions/privacy", {
+async function submitPrivacy(dryRun) {
+  await runAction("Privacy settings", "/api/actions/privacy", {
     cloud_services: document.getElementById("priv-cloud").checked,
     anonymous_stats: document.getElementById("priv-anon").checked,
     nlos_stats: document.getElementById("priv-nlos").checked,
@@ -357,8 +806,8 @@ function submitPrivacy(dryRun) {
   });
 }
 
-function submitSafeSearch(dryRun) {
-  postAction(`SafeSearch (${dryRun ? "dry-run" : "apply"})`, "/api/actions/safe-search", {
+async function submitSafeSearch(dryRun) {
+  await runAction("SafeSearch", "/api/actions/safe-search", {
     label_ids: csvList("ss-labels"),
     enabled: document.getElementById("ss-enabled").checked,
     create: document.getElementById("ss-create").checked,
@@ -366,39 +815,271 @@ function submitSafeSearch(dryRun) {
   });
 }
 
-function submitSpeedtest(kind, dryRun) {
-  postAction(`Speedtest ${kind}`, "/api/actions/speedtest", { kind, dry_run: dryRun, wait: !dryRun });
+async function submitSchedule(dryRun) {
+  const days = [...document.querySelectorAll("#sch-days-chips .filter-chip.selected")].map((b) => b.dataset.day);
+  await runAction("Pause schedule", "/api/actions/schedule", {
+    action: "create",
+    label_ids: csvList("sch-labels"),
+    name: document.getElementById("sch-name").value.trim(),
+    days,
+    start: document.getElementById("sch-start").value,
+    end: document.getElementById("sch-end").value,
+    timezone: document.getElementById("sch-tz").value.trim() || "UTC",
+    dry_run: dryRun,
+  });
 }
 
-function submitReboot(apId, dryRun) {
-  if (!dryRun && !confirm("Reboot mesh network now? Wi-Fi and LAN will drop for ~90-120s.")) return;
-  postAction(`Reboot (${dryRun ? "dry-run" : "apply"})`, "/api/actions/reboot", { ap_id: apId, dry_run: dryRun });
+async function submitLighting(apId, intensity) {
+  await runAction(`LED ${intensity}%`, "/api/actions/lighting", {
+    ap_id: apId,
+    intensity,
+    automatic: false,
+    dry_run: state.dryRun,
+  });
 }
 
-function quickPause(stationId, paused) {
-  postAction(`${paused ? "Pause" : "Resume"} ${stationId}`, "/api/actions/device/pause", {
+async function runSpeedtestAction(kind) {
+  await runAction(`Speed test (${kind})`, "/api/actions/speedtest", {
+    kind,
+    dry_run: state.dryRun,
+    wait: !state.dryRun,
+  });
+  if (!state.dryRun && kind === "mesh") await loadSystem();
+}
+
+async function requestReboot(apId = null, name = "entire mesh") {
+  if (!state.dryRun) {
+    const ok = await confirmAction({
+      icon: "restart_alt",
+      title: `Restart ${name}?`,
+      message: "Connected devices will temporarily lose Wi-Fi and internet for 90–120 seconds.",
+      confirmLabel: "Restart",
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  await runAction(`Restart ${name}`, "/api/actions/reboot", { ap_id: apId, dry_run: state.dryRun });
+}
+
+async function actionPause(stationId, paused) {
+  await runAction(paused ? "Pause device" : "Resume device", "/api/actions/device/pause", {
     station_id: stationId,
     paused,
-    dry_run: Boolean(state.health?.demo),
-  });
+    dry_run: state.dryRun,
+  }, { refreshAfter: true });
 }
 
-function quickPrioritize(stationId) {
-  postAction(`Prioritize ${stationId}`, "/api/actions/device/prioritize", {
+async function actionPrioritize(stationId) {
+  await runAction("Prioritize device (1h)", "/api/actions/device/prioritize", {
     station_id: stationId,
     hours: 1,
-    dry_run: Boolean(state.health?.demo),
+    dry_run: state.dryRun,
   });
 }
 
-function quickRename(stationId, current) {
-  const name = prompt("New device name:", current);
-  if (!name) return;
-  postAction(`Rename ${stationId}`, "/api/actions/device/rename", {
-    station_id: stationId,
-    name,
-    dry_run: Boolean(state.health?.demo),
+/* Dialog Forms */
+function openRenameDialog(stationId, currentName) {
+  openDialog({
+    icon: "edit",
+    title: "Rename device",
+    bodyHtml: `<label class="field"><span class="field-label">Device name</span><input id="dlg-rename-val" class="outlined-input" value="${esc(currentName)}" /></label>`,
+    actions: [
+      { label: "Cancel", cls: "btn-text", onClick: closeDialog },
+      { label: state.dryRun ? "Preview rename" : "Save", cls: "btn-filled", onClick: async () => {
+        const name = document.getElementById("dlg-rename-val").value.trim();
+        closeDialog();
+        await runAction("Rename device", "/api/actions/device/rename", { station_id: stationId, name, dry_run: state.dryRun }, { refreshAfter: true });
+      }},
+    ],
   });
 }
 
-document.addEventListener("DOMContentLoaded", init);
+function openStaticIpDialog(stationId = "", suggestedIp = "", name = "") {
+  const options = state.devices.map((d) =>
+    `<option value="${esc(d.id)}" ${d.id === stationId ? "selected" : ""}>${esc(d.friendlyName || d.id)} (${esc(d.ipAddress || "no IP")})</option>`
+  ).join("");
+  openDialog({
+    icon: "pin_drop",
+    title: name ? `Static IP for ${name}` : "Add DHCP reservation",
+    bodyHtml: `
+      <label class="field"><span class="field-label">Device</span>
+        <select id="dlg-sip-station" class="outlined-input">${options}</select>
+      </label>
+      <label class="field"><span class="field-label">Reserved IPv4 address</span>
+        <input id="dlg-sip-ip" class="outlined-input" value="${esc(suggestedIp)}" placeholder="192.168.86.50" />
+      </label>
+    `,
+    actions: [
+      { label: "Cancel", cls: "btn-text", onClick: closeDialog },
+      { label: state.dryRun ? "Preview" : "Save", cls: "btn-filled", onClick: async () => {
+        const sid = document.getElementById("dlg-sip-station").value;
+        const ip = document.getElementById("dlg-sip-ip").value.trim();
+        closeDialog();
+        await runAction("Static IP", "/api/actions/static-ip", { station_id: sid, ip_address: ip, remove: false, dry_run: state.dryRun, wait: !state.dryRun }, { refreshAfter: true });
+      }},
+    ],
+  });
+}
+
+async function removeStaticIp(stationId, name) {
+  if (!state.dryRun) {
+    const ok = await confirmAction({
+      icon: "pin_drop",
+      title: `Remove reservation for ${name}?`,
+      message: "The device will revert to dynamic DHCP addressing on its next lease renewal.",
+      confirmLabel: "Remove",
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  await runAction("Remove static IP", "/api/actions/static-ip", { station_id: stationId, remove: true, dry_run: state.dryRun, wait: !state.dryRun }, { refreshAfter: true });
+}
+
+function openPortForwardDialog() {
+  openDialog({
+    icon: "swap_horiz",
+    title: "Add port forwarding rule",
+    bodyHtml: `
+      <label class="field"><span class="field-label">Target LAN IPv4</span><input id="dlg-pf-ip" class="outlined-input" placeholder="192.168.86.20" /></label>
+      <div class="three-col">
+        <label class="field"><span class="field-label">WAN start</span><input id="dlg-pf-ws" type="number" class="outlined-input" placeholder="51820" /></label>
+        <label class="field"><span class="field-label">WAN end</span><input id="dlg-pf-we" type="number" class="outlined-input" placeholder="51820" /></label>
+        <label class="field"><span class="field-label">LAN start</span><input id="dlg-pf-ls" type="number" class="outlined-input" placeholder="51820" /></label>
+      </div>
+      <label class="field"><span class="field-label">Protocol</span>
+        <select id="dlg-pf-proto" class="outlined-input">
+          <option value="tcp">TCP</option>
+          <option value="udp">UDP</option>
+          <option value="both">TCP &amp; UDP</option>
+        </select>
+      </label>
+    `,
+    actions: [
+      { label: "Cancel", cls: "btn-text", onClick: closeDialog },
+      { label: state.dryRun ? "Preview" : "Create rule", cls: "btn-filled", onClick: async () => {
+        const ws = Number(document.getElementById("dlg-pf-ws").value);
+        const we = Number(document.getElementById("dlg-pf-we").value || ws);
+        const ls = Number(document.getElementById("dlg-pf-ls").value || ws);
+        const ip = document.getElementById("dlg-pf-ip").value.trim();
+        const protocol = document.getElementById("dlg-pf-proto").value;
+        closeDialog();
+        await runAction("Port forward", "/api/actions/port-forward", { ip, wan_start: ws, wan_end: we, lan_start: ls, protocol, dry_run: state.dryRun, wait: !state.dryRun });
+      }},
+    ],
+  });
+}
+
+function openLabelDialog() {
+  openDialog({
+    icon: "label",
+    title: "Create device label",
+    bodyHtml: `
+      <label class="field"><span class="field-label">Label name</span><input id="dlg-lbl-name" class="outlined-input" placeholder="Kids Devices" /></label>
+      <label class="field"><span class="field-label">Station IDs (comma-separated, optional)</span><input id="dlg-lbl-sids" class="outlined-input" /></label>
+    `,
+    actions: [
+      { label: "Cancel", cls: "btn-text", onClick: closeDialog },
+      { label: state.dryRun ? "Preview" : "Create", cls: "btn-filled", onClick: async () => {
+        const name = document.getElementById("dlg-lbl-name").value.trim();
+        const station_ids = document.getElementById("dlg-lbl-sids").value.split(",").map((x) => x.trim()).filter(Boolean);
+        closeDialog();
+        await runAction("Create label", "/api/actions/labels", { action: "create", name, station_ids, dry_run: state.dryRun }, { refreshAfter: true });
+      }},
+    ],
+  });
+}
+
+async function deleteLabel(id, name) {
+  if (!state.dryRun) {
+    const ok = await confirmAction({
+      icon: "delete",
+      title: `Delete label "${name}"?`,
+      message: "This removes the device group label without affecting the devices themselves.",
+      confirmLabel: "Delete",
+      danger: true,
+    });
+    if (!ok) return;
+  }
+  await runAction(`Delete label ${name}`, "/api/actions/labels", { action: "delete", id, dry_run: state.dryRun, wait: !state.dryRun }, { refreshAfter: true });
+}
+
+/* Wire DOM Events */
+document.addEventListener("DOMContentLoaded", () => {
+  try {
+    const saved = localStorage.getItem("gwifi_theme");
+    if (saved) applyTheme(saved);
+  } catch { /* ignore */ }
+
+  document.querySelectorAll(".nav-item").forEach((el) => {
+    el.addEventListener("click", () => switchTab(el.dataset.tab));
+  });
+  document.getElementById("btn-mobile-menu").addEventListener("click", () => {
+    document.getElementById("nav-drawer").classList.toggle("open");
+  });
+  document.getElementById("btn-theme-toggle").addEventListener("click", toggleTheme);
+  document.getElementById("btn-refresh").addEventListener("click", loadAll);
+  document.getElementById("btn-open-inspector").addEventListener("click", openInspector);
+  document.getElementById("btn-open-auth").addEventListener("click", openAuthDialog);
+  document.getElementById("btn-reload-devices").addEventListener("click", loadDevices);
+
+  document.getElementById("btn-dry-run-toggle").addEventListener("click", () => {
+    state.dryRun = !state.dryRun;
+    updateDryRunChip();
+    showSnackbar(state.dryRun ? "Dry-run mode ON — changes preview only" : "Dry-run mode OFF — changes apply live");
+  });
+
+  document.getElementById("btn-toggle-macs").addEventListener("click", async (e) => {
+    state.includeMacs = !state.includeMacs;
+    e.currentTarget.classList.toggle("selected", state.includeMacs);
+    e.currentTarget.setAttribute("aria-pressed", String(state.includeMacs));
+    await loadDevices();
+  });
+
+  document.querySelectorAll("#device-filter-chips .filter-chip").forEach((chip) => {
+    chip.addEventListener("click", () => {
+      state.deviceFilter = chip.dataset.filter;
+      document.querySelectorAll("#device-filter-chips .filter-chip").forEach((c) => c.classList.toggle("selected", c === chip));
+      renderDevices();
+    });
+  });
+
+  document.querySelectorAll("#usage-period-group .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      state.usagePeriod = btn.dataset.period;
+      document.querySelectorAll("#usage-period-group .seg-btn").forEach((b) => {
+        const active = b === btn;
+        b.classList.toggle("active", active);
+        b.setAttribute("aria-selected", String(active));
+      });
+      renderUsage();
+    });
+  });
+
+  document.querySelectorAll("#dns-mode-group .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setDnsModeUI(btn.dataset.dnsMode));
+  });
+  document.querySelectorAll("#wan-mode-group .seg-btn").forEach((btn) => {
+    btn.addEventListener("click", () => setWanModeUI(btn.dataset.wanMode));
+  });
+  document.querySelectorAll("#sch-days-chips .filter-chip").forEach((chip) => {
+    chip.addEventListener("click", () => chip.classList.toggle("selected"));
+  });
+
+  const searchInp = document.getElementById("global-search");
+  const clearBtn = document.getElementById("btn-clear-search");
+  searchInp.addEventListener("input", () => {
+    state.searchQuery = searchInp.value;
+    clearBtn.classList.toggle("hidden", !state.searchQuery);
+    if (state.searchQuery.trim()) switchTab("devices");
+    renderDevices();
+  });
+  clearBtn.addEventListener("click", () => {
+    searchInp.value = "";
+    state.searchQuery = "";
+    clearBtn.classList.add("hidden");
+    renderDevices();
+  });
+
+  updateDryRunChip();
+  bootstrap();
+});
