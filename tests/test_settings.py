@@ -299,11 +299,12 @@ def test_psks_and_wifiblaster_and_firmware():
     assert res["results"][0]["throughput_mbps"] == 245.0
     assert res["results"][0]["station_id"] == "st-1"
 
-    # Firmware status + reboot-when-ready
+    # Firmware status (verified: #1 ap_version, #2 ap_model_id) + reboot-when-ready
     with patch.object(client, "grpc_unary", return_value=encode_field_bool(1, True)) as m:
-        fw = settings.get_ap_software_status(client, "g1", "ap-1")
+        fw = settings.get_ap_software_status(client, "14150.376.32", "BREEZE")
     assert fw["update_ready"] is True
-    assert _as_dict(m.call_args.args[1])[2] == [b"ap-1"]
+    assert _as_dict(m.call_args.args[1])[1] == [b"14150.376.32"]
+    assert _as_dict(m.call_args.args[1])[2] == [b"BREEZE"]
 
     with patch.object(client, "grpc_unary", return_value=b"") as m:
         rb = settings.reboot_when_update_ready(client, "g1")
@@ -391,3 +392,118 @@ def test_privacy_labels_safesearch_family_pause_and_prioritize_grpc():
     prio = _as_dict(pr_outer[2][0])  # type: ignore[arg-type]
     assert prio[3] == [b"st-1"]
     assert _as_dict(prio[1][0])[1][0] > int(time.time())  # type: ignore[arg-type]
+
+
+def test_frontend_services_mesh_results_ppn_schedules_and_mesh_command():
+    client = _make_client()
+
+    # FrontendGroupsService/GetGroupOTAStatus
+    ota_resp = (
+        encode_field_varint(1, 1)
+        + encode_field_string(4, "We're close")
+        + encode_field_bytes(5, encode_field_varint(1, 5))
+    )
+    with patch.object(client, "grpc_unary", return_value=ota_resp):
+        ota = settings.get_group_ota_status(client, "g1")
+    assert ota["status"] == "NOT_REQUIRED"
+    assert ota["subtitle"] == "We're close"
+    assert ota["poll_interval"] == {"seconds": 5, "nanos": 0}
+
+    # FrontendMetricsService/GetHistoricalUsageMetrics
+    pt = encode_field_bytes(1, encode_field_varint(1, 1700000000)) + encode_field_varint(2, 100) + encode_field_varint(3, 500)
+    day_bucket = encode_field_varint(1, 1_000_000_000) + encode_field_varint(2, 2_000_000_000) + encode_field_bytes(3, pt)
+    spd_entry = encode_field_bytes(1, encode_field_varint(1, 1700000000)) + encode_field_varint(3, 450_000_000)
+    usage_resp = encode_field_bytes(1, day_bucket) + encode_field_bytes(4, spd_entry)
+    with patch.object(client, "grpc_unary", return_value=usage_resp) as m:
+        usage = settings.get_historical_usage(client, "g1", "America/New_York", include_series=True)
+    assert _as_dict(m.call_args.args[1])[2] == [b"America/New_York"]
+    assert usage["usage"]["day"]["total_gb"] == 3.0
+    assert usage["usage"]["day"]["points"][0]["rx_bytes"] == 500
+    assert usage["speed_samples"]["day"][0]["speed_mbps"] == 450.0
+
+    # FrontendMetricsService/GetStationHistoricalUsageMetrics
+    st_val = encode_field_bytes(1, encode_field_varint(1, 500) + encode_field_varint(2, 1500))
+    map_entry = encode_field_string(1, "st-1") + encode_field_bytes(2, st_val)
+    with patch.object(client, "grpc_unary", return_value=encode_field_bytes(1, map_entry)):
+        st_usage = settings.get_station_historical_usage(client, "g1", "UTC")
+    assert st_usage["count"] == 1
+    assert st_usage["stations"]["st-1"]["day"]["rx_bytes"] == 1500
+
+    # FrontendSchedulingService/ListCurrentPauses
+    p_entry = encode_field_string(1, "st-1") + encode_field_bytes(2, encode_field_varint(1, 2))
+    with patch.object(client, "grpc_unary", return_value=encode_field_bytes(1, p_entry)):
+        pauses = settings.list_current_pauses(client, "g1")
+    assert pauses["count"] == 1
+    assert pauses["pauses"]["st-1"]["reason"] == "SCHEDULE"
+
+    # InsightsService/GetMeshSpeedTestResults
+    mr_entry = (
+        encode_field_bytes(1, encode_field_varint(1, 1700000000))
+        + encode_field_string(2, "ap-2")
+        + encode_field_varint(4, 103_000_000)
+    )
+    with patch.object(client, "grpc_unary", return_value=encode_field_bytes(1, mr_entry)):
+        mr = settings.get_mesh_speedtest_results_grpc(client, "g1")
+    assert mr["results"][0]["receive_mbps"] == 103.0
+
+    # GetPpn & UpdatePpnStationExclusionRules
+    ppn_resp = encode_field_bool(1, True) + encode_field_bytes(
+        3, encode_field_string(1, "st-1") + encode_field_bool(2, True)
+    )
+    with patch.object(client, "grpc_unary", return_value=ppn_resp):
+        ppn = settings.get_ppn(client, "g1")
+    assert ppn["enabled"] is True
+    assert ppn["station_rules"] == [{"station_id": "st-1", "excluded": True}]
+
+    with patch.object(client, "grpc_unary", return_value=b"") as m:
+        settings.update_ppn_station_exclusion_rules(client, "g1", exclude_station_ids=["st-1"], include_station_ids=["st-2"])
+    ex_outer = _as_dict(m.call_args.args[1])
+    assert ex_outer[2] == [b"st-1"]
+    assert ex_outer[3] == [b"st-2"]
+
+    # FamilyHubService Create/Update/DeleteBlockingSchedule (including midnight wrap)
+    with patch.object(client, "grpc_unary", return_value=b"") as m:
+        settings.create_blocking_schedule(
+            client, "g1", ["set-1"], "Bedtime", ["fri"], "22:30", "07:00", "America/New_York"
+        )
+    cs_outer = _as_dict(m.call_args.args[1])
+    pol = _as_dict(cs_outer[2][0])  # type: ignore[arg-type]
+    assert pol[2] == [b"set-1"]
+    sched = _as_dict(pol[3][0])  # type: ignore[arg-type]
+    assert sched[1] == [b"Bedtime"]
+    assert sched[2] == [b"America/New_York"]
+    win = _as_dict(sched[3][0])  # type: ignore[arg-type]
+    assert win[1] == [5]  # FRIDAY
+    assert win[3] == [6]  # wraps to SATURDAY
+
+    with patch.object(client, "grpc_unary", return_value=b"") as m:
+        settings.update_blocking_schedule(
+            client, "g1", "pol-1", ["set-1"], "Bedtime", ["mon"], "21:00", "23:00", "UTC"
+        )
+    up_outer = _as_dict(m.call_args.args[1])
+    assert _as_dict(up_outer[2][0])[1] == [b"pol-1"]  # type: ignore[arg-type]
+    assert 3 in up_outer  # FieldMask present
+
+    with patch.object(client, "grpc_unary", return_value=b"") as m:
+        settings.delete_blocking_schedule(client, "g1", "pol-1")
+    assert _as_dict(m.call_args.args[1])[2] == [b"pol-1"]
+
+    with pytest.raises(ValueError, match="identical"):
+        settings.create_blocking_schedule(client, "g1", ["set-1"], "Bad", ["mon"], "10:00", "10:00")
+
+    # MeshInteractionService/SendCommands (uses homegraph oauth scope)
+    mc_resp = encode_field_bytes(
+        1,
+        encode_field_bytes(
+            1,
+            encode_field_bytes(
+                3,
+                encode_field_string(1, "example.Command") + encode_field_string(2, "AA=="),
+            ),
+        ),
+    )
+    with patch.object(client, "grpc_unary", return_value=mc_resp) as m:
+        mc = settings.mesh_send_command(client, "struct-1", "device/1/cmd", "example.Command", b"\x01")
+    assert m.call_args.kwargs["oauth_scope"] == settings.HOMEGRAPH_OAUTH_SCOPE
+    assert mc["count"] == 1
+    assert mc["responses"][0]["result"]["command_type"] == "example.Command"

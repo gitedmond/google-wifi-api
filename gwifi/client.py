@@ -73,23 +73,38 @@ class GoogleWifiClient:
         self._base_url = base_url.rstrip("/")
         self._api_token: str | None = None
         self._api_token_expiry: float = 0.0
+        self._scoped_tokens: dict[str, tuple[str, float]] = {}
 
-    def ensure_token(self, force_refresh: bool = False) -> str:
-        """Return a cached access token or mint a fresh one."""
-        if (
-            not force_refresh
-            and self._api_token
-            and self._api_token_expiry - TOKEN_REFRESH_MARGIN > time.time()
-        ):
-            return self._api_token
+    def ensure_token(self, force_refresh: bool = False, service: str | None = None) -> str:
+        """Return a cached access token or mint a fresh one (optionally for an alternate scope)."""
+        target_service = service or self._oauth_service
+        if target_service == self._oauth_service:
+            if (
+                not force_refresh
+                and self._api_token
+                and self._api_token_expiry - TOKEN_REFRESH_MARGIN > time.time()
+            ):
+                return self._api_token
+            token, expiry = mint_access_token(
+                self._email,
+                self._master_token,
+                self._android_id,
+                service=self._oauth_service,
+            )
+            self._api_token = token
+            self._api_token_expiry = expiry
+            return token
+
+        cached = self._scoped_tokens.get(target_service)
+        if cached and not force_refresh and cached[1] - TOKEN_REFRESH_MARGIN > time.time():
+            return cached[0]
         token, expiry = mint_access_token(
             self._email,
             self._master_token,
             self._android_id,
-            service=self._oauth_service,
+            service=target_service,
         )
-        self._api_token = token
-        self._api_token_expiry = expiry
+        self._scoped_tokens[target_service] = (token, expiry)
         return token
 
     @staticmethod
@@ -283,12 +298,14 @@ class GoogleWifiClient:
         *,
         is_write: bool = True,
         summary: dict[str, Any] | None = None,
+        oauth_scope: str | None = None,
+        metadata: list[tuple[str, str | bytes]] | None = None,
         _retry: bool = True,
         _tried_fallback_service: bool = False,
     ) -> bytes | dict[str, Any]:
         """Execute a raw unary gRPC call against googlehomefoyer-pa.googleapis.com:443."""
         if self.dry_run:
-            return {
+            out: dict[str, Any] = {
                 "dry_run": True,
                 "transport": "grpc",
                 "host": f"{FOYER_HOST}:443",
@@ -296,8 +313,11 @@ class GoogleWifiClient:
                 "payload_hex": payload.hex(),
                 "request": summary or {},
             }
+            if oauth_scope:
+                out["oauth_scope"] = oauth_scope
+            return out
 
-        token = self.ensure_token(force_refresh=False)
+        token = self.ensure_token(force_refresh=False, service=oauth_scope)
         creds = grpc.access_token_call_credentials(token)
         ssl_creds = grpc.ssl_channel_credentials()
         composite = grpc.composite_channel_credentials(ssl_creds, creds)
@@ -308,21 +328,29 @@ class GoogleWifiClient:
                 request_serializer=lambda x: x,
                 response_deserializer=lambda x: x,
             )
+            if metadata:
+                return call(payload, timeout=self._timeout, metadata=metadata)
             return call(payload, timeout=self._timeout)
         except grpc.RpcError as exc:
             code = exc.code()
             if code == grpc.StatusCode.UNAUTHENTICATED:
                 if _retry:
-                    self.ensure_token(force_refresh=True)
+                    self.ensure_token(force_refresh=True, service=oauth_scope)
                     return self.grpc_unary(
                         method,
                         payload,
                         is_write=is_write,
                         summary=summary,
+                        oauth_scope=oauth_scope,
+                        metadata=metadata,
                         _retry=False,
                         _tried_fallback_service=_tried_fallback_service,
                     )
-                if not _tried_fallback_service and self._oauth_service == DEFAULT_OAUTH_SERVICE:
+                if (
+                    oauth_scope is None
+                    and not _tried_fallback_service
+                    and self._oauth_service == DEFAULT_OAUTH_SERVICE
+                ):
                     self._oauth_service = FALLBACK_OAUTH_SERVICE
                     self.ensure_token(force_refresh=True)
                     return self.grpc_unary(
@@ -330,6 +358,8 @@ class GoogleWifiClient:
                         payload,
                         is_write=is_write,
                         summary=summary,
+                        oauth_scope=oauth_scope,
+                        metadata=metadata,
                         _retry=False,
                         _tried_fallback_service=True,
                     )

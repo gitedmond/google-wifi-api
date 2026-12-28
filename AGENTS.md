@@ -104,7 +104,13 @@ Follow this sequence whenever modifying a live network:
 | Family Wi-Fi labels (device groups) | `gwifi labels create\|update\|delete ...` | gRPC `StationsService/{Create,Update,Delete}StationSet` | Write |
 | Family Wi-Fi SafeSearch filter | `gwifi safe-search --labels <id...> --on\|--off [--create] [--dry-run]` | gRPC `FamilyHubService/{Create,Update}ContentFilteringPolicies` | Write |
 | Group / timed pause | `gwifi family-pause --on\|--off [--stations ...] [--labels ...] [--minutes N] [--wait] [--dry-run]` | gRPC `FamilyHubService/UpdateStationBlocking` | Write |
-| Firmware update status / reboot | `gwifi firmware status --ap <id>` / `reboot-when-ready` | gRPC `GetApSoftwareStatus` / `RebootGroupWhenUpdateReady` | Read / scheduled reboot |
+| Firmware update status / reboot | `gwifi firmware status --version <v> --model <m>` / `ota-status` / `reboot-when-ready` | gRPC `GetApSoftwareStatus` / `GetGroupOTAStatus` / `RebootGroupWhenUpdateReady` | Read / scheduled reboot |
+| Historical bandwidth usage | `gwifi usage [--by-device] [--period day\|week\|month] [--timezone TZ] [--series]` | gRPC `FrontendMetricsService/Get{,Station}HistoricalUsageMetrics` | Read-only (note: occasional `INTERNAL` retries from backend) |
+| List active pauses | `gwifi pauses` | gRPC `FrontendSchedulingService/ListCurrentPauses` | Read-only |
+| Historical mesh speed results | `gwifi mesh-results` | gRPC `InsightsService/GetMeshSpeedTestResults` | Read-only |
+| PPN (VPN) status & exclusions | `gwifi ppn status` / `exclude\|include --stations ...` | gRPC `GetPpn` / `UpdatePpnStationExclusionRules` | Read / write |
+| Recurring pause schedules | `gwifi schedule create\|update\|delete ...` | gRPC `FamilyHubService/{Create,Update,Delete}BlockingSchedule` | Write |
+| Home Graph / Matter trait command | `gwifi mesh-command --structure <id> --target-path <p> --command-type <t>` | gRPC `MeshInteractionService/SendCommands` (`homegraph` scope) | Generic trait command runner |
 | Pause / unpause a device | `gwifi pause <station_id> --on\|--off [--dry-run]` | REST `PUT .../stationBlocking` | Write |
 | Prioritize a device | `gwifi prioritize [<station_id>] [--hours 1..6] [--grpc] [--clear] [--dry-run]` | REST `PUT/DELETE` or gRPC `UpdatePrioritizedStation` | Write |
 | Set AP LED brightness | `gwifi lighting <ap_id> --intensity 0..100 [--auto] [--dry-run]` | REST `PUT /v2/accesspoints/{id}/lighting` | Non-disruptive write |
@@ -136,4 +142,4 @@ Global flags before the subcommand:
 ```bash
 python -m pytest -v
 ```
-All 34 unit tests run 100% offline using mocked responses and placeholder fixtures (`MyHomeWifi`, `g1`, `grp-42`) with zero network calls.
+All 35 unit tests run 100% offline using mocked responses and placeholder fixtures (`MyHomeWifi`, `g1`, `grp-42`) with zero network calls.

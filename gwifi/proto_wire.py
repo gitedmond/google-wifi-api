@@ -268,3 +268,254 @@ def parse_ap_software_status_response(resp_bytes: bytes) -> dict[str, Any]:
         if fnum == 1 and wtype == 0 and isinstance(val, int):
             update_ready = bool(val)
     return {"update_ready": update_ready, "raw_hex": resp_bytes.hex()}
+
+
+def _decode_duration(dur_bytes: bytes) -> dict[str, int]:
+    seconds = 0
+    nanos = 0
+    for fnum, wtype, val in decode_fields(dur_bytes):
+        if fnum == 1 and wtype == 0 and isinstance(val, int):
+            seconds = val
+        elif fnum == 2 and wtype == 0 and isinstance(val, int):
+            nanos = val
+    return {"seconds": seconds, "nanos": nanos}
+
+
+def parse_group_ota_status_response(resp_bytes: bytes) -> dict[str, Any]:
+    """Parse FrontendGroupsService/GetGroupOTAStatus response (bakc)."""
+    status_names = {
+        0: "UNKNOWN",
+        1: "NOT_REQUIRED",
+        2: "UPDATE_READY",
+        3: "UPDATING",
+    }
+    status_code = 0
+    title = ""
+    eta: dict[str, int] | None = None
+    subtitle = ""
+    poll_interval: dict[str, int] | None = None
+    for fnum, wtype, val in decode_fields(resp_bytes):
+        if fnum == 1 and wtype == 0 and isinstance(val, int):
+            status_code = val
+        elif fnum == 2 and wtype == 2 and isinstance(val, bytes):
+            title = val.decode("utf-8", errors="replace")
+        elif fnum == 3 and wtype == 2 and isinstance(val, bytes):
+            eta = _decode_duration(val)
+        elif fnum == 4 and wtype == 2 and isinstance(val, bytes):
+            subtitle = val.decode("utf-8", errors="replace")
+        elif fnum == 5 and wtype == 2 and isinstance(val, bytes):
+            poll_interval = _decode_duration(val)
+    return {
+        "status_code": status_code,
+        "status": status_names.get(status_code, f"STATUS_{status_code}"),
+        "title": title,
+        "subtitle": subtitle,
+        "eta": eta,
+        "poll_interval": poll_interval,
+    }
+
+
+def _decode_usage_bucket(bucket_bytes: bytes, *, include_series: bool = False) -> dict[str, Any]:
+    tx_bytes = 0
+    rx_bytes = 0
+    series: list[dict[str, Any]] = []
+    for fnum, wtype, val in decode_fields(bucket_bytes):
+        if fnum == 1 and wtype == 0 and isinstance(val, int):
+            tx_bytes = val
+        elif fnum == 2 and wtype == 0 and isinstance(val, int):
+            rx_bytes = val
+        elif include_series and fnum == 3 and wtype == 2 and isinstance(val, bytes):
+            ts: dict[str, int] = {"seconds": 0, "nanos": 0}
+            pt_tx = 0
+            pt_rx = 0
+            for pf, pw, pv in decode_fields(val):
+                if pf == 1 and pw == 2 and isinstance(pv, bytes):
+                    ts = decode_timestamp(pv)
+                elif pf == 2 and pw == 0 and isinstance(pv, int):
+                    pt_tx = pv
+                elif pf == 3 and pw == 0 and isinstance(pv, int):
+                    pt_rx = pv
+            series.append({"timestamp_s": ts["seconds"], "tx_bytes": pt_tx, "rx_bytes": pt_rx})
+    out: dict[str, Any] = {
+        "tx_bytes": tx_bytes,
+        "rx_bytes": rx_bytes,
+        "tx_gb": round(tx_bytes / 1_000_000_000, 3),
+        "rx_gb": round(rx_bytes / 1_000_000_000, 3),
+        "total_gb": round((tx_bytes + rx_bytes) / 1_000_000_000, 3),
+    }
+    if include_series:
+        out["points"] = series
+    return out
+
+
+def _decode_speed_series(entries: list[bytes]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]] = []
+    for raw in entries:
+        ts_s = 0
+        speed_bps = 0
+        for fnum, wtype, val in decode_fields(raw):
+            if fnum == 1 and wtype == 2 and isinstance(val, bytes):
+                ts_s = decode_timestamp(val)["seconds"]
+            elif fnum == 3 and wtype == 0 and isinstance(val, int):
+                speed_bps = val
+        out.append(
+            {
+                "timestamp_s": ts_s,
+                "speed_bps": speed_bps,
+                "speed_mbps": round(speed_bps / 1_000_000, 2) if speed_bps else 0.0,
+            }
+        )
+    return out
+
+
+def parse_historical_usage_response(
+    resp_bytes: bytes,
+    *,
+    include_series: bool = False,
+) -> dict[str, Any]:
+    """Parse FrontendMetricsService/GetHistoricalUsageMetrics response (bakg)."""
+    buckets: dict[str, dict[str, Any]] = {}
+    speed_raw: dict[str, list[bytes]] = {"day": [], "week": [], "month": []}
+    field_map = {1: "day", 2: "week", 3: "month"}
+    speed_map = {4: "day", 5: "week", 6: "month"}
+    for fnum, wtype, val in decode_fields(resp_bytes):
+        if fnum in field_map and wtype == 2 and isinstance(val, bytes):
+            buckets[field_map[fnum]] = _decode_usage_bucket(val, include_series=include_series)
+        elif fnum in speed_map and wtype == 2 and isinstance(val, bytes):
+            speed_raw[speed_map[fnum]].append(val)
+    result: dict[str, Any] = {"usage": buckets}
+    if include_series:
+        result["speed_samples"] = {k: _decode_speed_series(v) for k, v in speed_raw.items()}
+    return result
+
+
+def parse_station_historical_usage_response(
+    resp_bytes: bytes,
+    *,
+    include_series: bool = False,
+) -> dict[str, Any]:
+    """Parse FrontendMetricsService/GetStationHistoricalUsageMetrics response (baki)."""
+    field_map = {1: "day", 2: "week", 3: "month"}
+    stations: dict[str, dict[str, Any]] = {}
+    for fnum, wtype, val in decode_fields(resp_bytes):
+        if fnum == 1 and wtype == 2 and isinstance(val, bytes):
+            station_id = ""
+            entry_buckets: dict[str, dict[str, Any]] = {}
+            for mf, mw, mv in decode_fields(val):
+                if mf == 1 and mw == 2 and isinstance(mv, bytes):
+                    station_id = mv.decode("utf-8", errors="replace")
+                elif mf == 2 and mw == 2 and isinstance(mv, bytes):
+                    for bf, bw, bv in decode_fields(mv):
+                        if bf in field_map and bw == 2 and isinstance(bv, bytes):
+                            entry_buckets[field_map[bf]] = _decode_usage_bucket(
+                                bv, include_series=include_series
+                            )
+            if station_id:
+                stations[station_id] = entry_buckets
+    return {"stations": stations, "count": len(stations)}
+
+
+def parse_list_current_pauses_response(resp_bytes: bytes) -> dict[str, Any]:
+    """Parse FrontendSchedulingService/ListCurrentPauses response (baks)."""
+    reason_names = {0: "UNSPECIFIED", 1: "MANUAL", 2: "SCHEDULE", 3: "MANUAL_AND_SCHEDULE"}
+    pauses: dict[str, dict[str, Any]] = {}
+    for fnum, wtype, val in decode_fields(resp_bytes):
+        if fnum == 1 and wtype == 2 and isinstance(val, bytes):
+            station_id = ""
+            reason_code = 0
+            for mf, mw, mv in decode_fields(val):
+                if mf == 1 and mw == 2 and isinstance(mv, bytes):
+                    station_id = mv.decode("utf-8", errors="replace")
+                elif mf == 2 and mw == 2 and isinstance(mv, bytes):
+                    for rf, rw, rv in decode_fields(mv):
+                        if rf == 1 and rw == 0 and isinstance(rv, int):
+                            reason_code = rv
+            if station_id:
+                pauses[station_id] = {
+                    "reason_code": reason_code,
+                    "reason": reason_names.get(reason_code, f"REASON_{reason_code}"),
+                }
+    return {"pauses": pauses, "count": len(pauses)}
+
+
+def parse_mesh_speedtest_results_response(resp_bytes: bytes) -> dict[str, Any]:
+    """Parse InsightsService/GetMeshSpeedTestResults response (bvsj)."""
+    results: list[dict[str, Any]] = []
+    for fnum, wtype, val in decode_fields(resp_bytes):
+        if fnum == 1 and wtype == 2 and isinstance(val, bytes):
+            ts_s = 0
+            client_ap_id = ""
+            receive_bps = 0
+            for rf, rw, rv in decode_fields(val):
+                if rf == 1 and rw == 2 and isinstance(rv, bytes):
+                    ts_s = decode_timestamp(rv)["seconds"]
+                elif rf == 2 and rw == 2 and isinstance(rv, bytes):
+                    client_ap_id = rv.decode("utf-8", errors="replace")
+                elif rf == 4 and rw == 0 and isinstance(rv, int):
+                    receive_bps = rv
+            results.append(
+                {
+                    "timestamp_s": ts_s,
+                    "client_ap_id": client_ap_id,
+                    "receive_bps": receive_bps,
+                    "receive_mbps": round(receive_bps / 1_000_000, 2) if receive_bps else 0.0,
+                }
+            )
+    return {"results": results, "count": len(results)}
+
+
+def parse_ppn_response(resp_bytes: bytes) -> dict[str, Any]:
+    """Parse NetworkSettingsService/GetPpn response (bvtm)."""
+    enabled = False
+    rules: list[dict[str, Any]] = []
+    for fnum, wtype, val in decode_fields(resp_bytes):
+        if fnum == 1 and wtype == 0 and isinstance(val, int):
+            enabled = bool(val)
+        elif fnum == 3 and wtype == 2 and isinstance(val, bytes):
+            station_id = ""
+            excluded = False
+            for rf, rw, rv in decode_fields(val):
+                if rf == 1 and rw == 2 and isinstance(rv, bytes):
+                    station_id = rv.decode("utf-8", errors="replace")
+                elif rf == 2 and rw == 0 and isinstance(rv, int):
+                    excluded = bool(rv)
+            rules.append({"station_id": station_id, "excluded": excluded})
+    return {"enabled": enabled, "station_rules": rules}
+
+
+def parse_mesh_send_commands_response(resp_bytes: bytes) -> dict[str, Any]:
+    """Parse MeshInteractionService/SendCommands response (bryz)."""
+    responses: list[dict[str, Any]] = []
+    for fnum, wtype, val in decode_fields(resp_bytes):
+        if fnum == 1 and wtype == 2 and isinstance(val, bytes):
+            for cf, cw, cv in decode_fields(val):
+                if cf == 1 and cw == 2 and isinstance(cv, bytes):
+                    entry: dict[str, Any] = {}
+                    for ef, ew, ev in decode_fields(cv):
+                        if ef == 2 and ew == 2 and isinstance(ev, bytes):
+                            err_code = 0
+                            err_msg = ""
+                            for ff, fw, fv in decode_fields(ev):
+                                if ff == 1 and fw == 0 and isinstance(fv, int):
+                                    err_code = fv
+                                elif ff == 2 and fw == 2 and isinstance(fv, bytes):
+                                    err_msg = fv.decode("utf-8", errors="replace")
+                            entry["error"] = {"code": err_code, "message": err_msg}
+                        elif ef == 3 and ew == 2 and isinstance(ev, bytes):
+                            type_url = ""
+                            b64_payload = ""
+                            raw_bytes_hex = ""
+                            for ff, fw, fv in decode_fields(ev):
+                                if ff == 1 and fw == 2 and isinstance(fv, bytes):
+                                    type_url = fv.decode("utf-8", errors="replace")
+                                elif ff == 2 and fw == 2 and isinstance(fv, bytes):
+                                    b64_payload = fv.decode("utf-8", errors="replace")
+                                elif ff == 5 and fw == 2 and isinstance(fv, bytes):
+                                    raw_bytes_hex = fv.hex()
+                            entry["result"] = {
+                                "command_type": type_url,
+                                "payload_base64": b64_payload,
+                                "any_hex": raw_bytes_hex,
+                            }
+                    responses.append(entry)
+    return {"responses": responses, "count": len(responses)}

@@ -6,6 +6,7 @@ from static reverse engineering of Google Home 4.42.29.2 (schemas/PHASE2_FINDING
 
 from __future__ import annotations
 
+import base64
 import ipaddress
 import time
 from typing import Any
@@ -21,9 +22,16 @@ from .proto_wire import (
     encode_repeated_string,
     encode_timestamp,
     parse_ap_software_status_response,
+    parse_group_ota_status_response,
+    parse_historical_usage_response,
     parse_lan_addresses_response,
+    parse_list_current_pauses_response,
+    parse_mesh_send_commands_response,
+    parse_mesh_speedtest_results_response,
     parse_operation_wrapper,
+    parse_ppn_response,
     parse_psks_response,
+    parse_station_historical_usage_response,
     parse_station_set_response,
     parse_wifiblaster_results_response,
 )
@@ -99,7 +107,56 @@ METHOD_UPDATE_CONTENT_FILTERING = (
 METHOD_UPDATE_STATION_BLOCKING = (
     "/google.wirelessaccess.accesspoints.v2.FamilyHubService/UpdateStationBlocking"
 )
+METHOD_CREATE_BLOCKING_SCHEDULE = (
+    "/google.wirelessaccess.accesspoints.v2.FamilyHubService/CreateBlockingSchedule"
+)
+METHOD_UPDATE_BLOCKING_SCHEDULE = (
+    "/google.wirelessaccess.accesspoints.v2.FamilyHubService/UpdateBlockingSchedule"
+)
+METHOD_DELETE_BLOCKING_SCHEDULE = (
+    "/google.wirelessaccess.accesspoints.v2.FamilyHubService/DeleteBlockingSchedule"
+)
+METHOD_GET_MESH_SPEEDTEST_RESULTS = (
+    "/google.wirelessaccess.accesspoints.v2.InsightsService/GetMeshSpeedTestResults"
+)
+METHOD_GET_PPN = "/google.wirelessaccess.accesspoints.v2.NetworkSettingsService/GetPpn"
+METHOD_UPDATE_PPN_EXCLUSIONS = (
+    "/google.wirelessaccess.accesspoints.v2.StationsService/UpdatePpnStationExclusionRules"
+)
+METHOD_FE_GET_GROUP_OTA_STATUS = (
+    "/home.cloud.fe.app.wifi.FrontendGroupsService/GetGroupOTAStatus"
+)
+METHOD_FE_GET_HISTORICAL_USAGE = (
+    "/home.cloud.fe.app.wifi.FrontendMetricsService/GetHistoricalUsageMetrics"
+)
+METHOD_FE_GET_STATION_HISTORICAL_USAGE = (
+    "/home.cloud.fe.app.wifi.FrontendMetricsService/GetStationHistoricalUsageMetrics"
+)
+METHOD_FE_LIST_CURRENT_PAUSES = (
+    "/home.cloud.fe.app.wifi.FrontendSchedulingService/ListCurrentPauses"
+)
+METHOD_MESH_SEND_COMMANDS = (
+    "/google.internal.home.platform.mesh.interaction.v1.MeshInteractionService/SendCommands"
+)
+HOMEGRAPH_OAUTH_SCOPE = "oauth2:https://www.googleapis.com/auth/homegraph"
 METHOD_LIST_STATIONS_GRPC = "/google.wirelessaccess.accesspoints.v2.StationsService/ListStations"
+
+DAY_OF_WEEK: dict[str, int] = {
+    "mon": 1,
+    "monday": 1,
+    "tue": 2,
+    "tuesday": 2,
+    "wed": 3,
+    "wednesday": 3,
+    "thu": 4,
+    "thursday": 4,
+    "fri": 5,
+    "friday": 5,
+    "sat": 6,
+    "saturday": 6,
+    "sun": 7,
+    "sunday": 7,
+}
 
 DNS_MODES: dict[str, int] = {
     "auto": 1,
@@ -892,15 +949,18 @@ def set_family_blocking(
 
 def get_ap_software_status(
     client: GoogleWifiClient,
-    group_id: str,
-    ap_id: str,
+    ap_version: str,
+    ap_model_id: str,
 ) -> dict[str, Any]:
-    """Check if a firmware update is ready for an access point via VersionsService/GetApSoftwareStatus."""
-    gid = _require_non_empty(group_id, "group_id")
-    aid = _require_non_empty(ap_id, "ap_id")
-    # bvwz: #1 group_id, #2 ap_id
-    payload = encode_field_string(1, gid) + encode_field_string(2, aid)
-    summary = {"group_id": gid, "ap_id": aid}
+    """Check if a firmware update is required via VersionsService/GetApSoftwareStatus.
+
+    Verified from adsj.java / aniq.java: bvwz takes #1 ap_version (e.g. '14150.376.32')
+    and #2 ap_model_id (e.g. 'BREEZE').
+    """
+    ver = _require_non_empty(ap_version, "ap_version")
+    model = _require_non_empty(ap_model_id, "ap_model_id")
+    payload = encode_field_string(1, ver) + encode_field_string(2, model)
+    summary = {"ap_version": ver, "ap_model_id": model}
     raw = client.grpc_unary(METHOD_GET_AP_SOFTWARE_STATUS, payload, is_write=False, summary=summary)
     if isinstance(raw, dict):
         return raw
@@ -916,3 +976,320 @@ def reboot_when_update_ready(client: GoogleWifiClient, group_id: str) -> dict[st
     if isinstance(raw, dict):
         return raw
     return {"ok": True, "raw_hex": raw.hex()}
+
+
+def get_group_ota_status(client: GoogleWifiClient, group_id: str) -> dict[str, Any]:
+    """Fetch group firmware OTA status via FrontendGroupsService/GetGroupOTAStatus."""
+    gid = _require_non_empty(group_id, "group_id")
+    payload = encode_field_string(1, gid)
+    summary = {"group_id": gid}
+    raw = client.grpc_unary(METHOD_FE_GET_GROUP_OTA_STATUS, payload, is_write=False, summary=summary)
+    if isinstance(raw, dict):
+        return raw
+    return parse_group_ota_status_response(raw)
+
+
+def get_historical_usage(
+    client: GoogleWifiClient,
+    group_id: str,
+    timezone: str = "UTC",
+    *,
+    include_series: bool = False,
+) -> dict[str, Any]:
+    """Fetch 1d/7d/30d network usage via FrontendMetricsService/GetHistoricalUsageMetrics."""
+    gid = _require_non_empty(group_id, "group_id")
+    tz = _require_non_empty(timezone, "timezone")
+    payload = encode_field_string(1, gid) + encode_field_string(2, tz)
+    summary = {"group_id": gid, "timezone": tz, "include_series": bool(include_series)}
+    raw = client.grpc_unary(METHOD_FE_GET_HISTORICAL_USAGE, payload, is_write=False, summary=summary)
+    if isinstance(raw, dict):
+        return raw
+    return parse_historical_usage_response(raw, include_series=include_series)
+
+
+def get_station_historical_usage(
+    client: GoogleWifiClient,
+    group_id: str,
+    timezone: str = "UTC",
+    *,
+    include_series: bool = False,
+) -> dict[str, Any]:
+    """Fetch per-device 1d/7d/30d usage via FrontendMetricsService/GetStationHistoricalUsageMetrics."""
+    gid = _require_non_empty(group_id, "group_id")
+    tz = _require_non_empty(timezone, "timezone")
+    payload = encode_field_string(1, gid) + encode_field_string(2, tz)
+    summary = {"group_id": gid, "timezone": tz, "include_series": bool(include_series)}
+    raw = client.grpc_unary(
+        METHOD_FE_GET_STATION_HISTORICAL_USAGE, payload, is_write=False, summary=summary
+    )
+    if isinstance(raw, dict):
+        return raw
+    return parse_station_historical_usage_response(raw, include_series=include_series)
+
+
+def list_current_pauses(client: GoogleWifiClient, group_id: str) -> dict[str, Any]:
+    """List currently paused stations via FrontendSchedulingService/ListCurrentPauses."""
+    gid = _require_non_empty(group_id, "group_id")
+    payload = encode_field_string(1, gid)
+    summary = {"group_id": gid}
+    raw = client.grpc_unary(METHOD_FE_LIST_CURRENT_PAUSES, payload, is_write=False, summary=summary)
+    if isinstance(raw, dict):
+        return raw
+    return parse_list_current_pauses_response(raw)
+
+
+def get_mesh_speedtest_results_grpc(client: GoogleWifiClient, group_id: str) -> dict[str, Any]:
+    """Fetch historical mesh speed test results via InsightsService/GetMeshSpeedTestResults."""
+    gid = _require_non_empty(group_id, "group_id")
+    payload = encode_field_string(1, gid)
+    summary = {"group_id": gid}
+    raw = client.grpc_unary(METHOD_GET_MESH_SPEEDTEST_RESULTS, payload, is_write=False, summary=summary)
+    if isinstance(raw, dict):
+        return raw
+    return parse_mesh_speedtest_results_response(raw)
+
+
+def get_ppn(client: GoogleWifiClient, group_id: str) -> dict[str, Any]:
+    """Fetch PPN (VPN) settings via NetworkSettingsService/GetPpn."""
+    gid = _require_non_empty(group_id, "group_id")
+    payload = encode_field_string(1, gid)
+    summary = {"group_id": gid}
+    raw = client.grpc_unary(METHOD_GET_PPN, payload, is_write=False, summary=summary)
+    if isinstance(raw, dict):
+        return raw
+    return parse_ppn_response(raw)
+
+
+def update_ppn_station_exclusion_rules(
+    client: GoogleWifiClient,
+    group_id: str,
+    *,
+    exclude_station_ids: list[str] | None = None,
+    include_station_ids: list[str] | None = None,
+) -> dict[str, Any]:
+    """Exclude or include stations in PPN via StationsService/UpdatePpnStationExclusionRules."""
+    gid = _require_non_empty(group_id, "group_id")
+    excludes = [_require_non_empty(s, "station_id") for s in (exclude_station_ids or [])]
+    includes = [_require_non_empty(s, "station_id") for s in (include_station_ids or [])]
+    if not (excludes or includes):
+        raise ValueError("Specify at least one station_id to exclude or include")
+    # bvwi: #1 group_id, #2 repeated excluded, #3 repeated included
+    payload = (
+        encode_field_string(1, gid)
+        + encode_repeated_string(2, excludes)
+        + encode_repeated_string(3, includes)
+    )
+    summary = {"group_id": gid, "exclude_station_ids": excludes, "include_station_ids": includes}
+    raw = client.grpc_unary(METHOD_UPDATE_PPN_EXCLUSIONS, payload, is_write=True, summary=summary)
+    if isinstance(raw, dict):
+        return raw
+    return {"ok": True, "raw_hex": raw.hex()}
+
+
+def _parse_hhmm(value: str, label: str) -> tuple[int, int]:
+    parts = value.strip().split(":")
+    if len(parts) != 2:
+        raise ValueError(f"Invalid {label}: {value!r} (expected HH:MM)")
+    hour, minute = int(parts[0]), int(parts[1])
+    if not (0 <= hour <= 23 and 0 <= minute <= 59):
+        raise ValueError(f"Invalid {label}: {value!r} (hour 0..23, minute 0..59)")
+    return hour, minute
+
+
+def _encode_blocking_schedule_policy(
+    station_set_ids: list[str],
+    name: str,
+    days: list[str],
+    start_hhmm: str,
+    end_hhmm: str,
+    timezone: str,
+    *,
+    policy_id: str = "",
+) -> tuple[bytes, dict[str, Any]]:
+    sets = [_require_non_empty(s, "station_set_id") for s in station_set_ids]
+    if not sets:
+        raise ValueError("At least one station_set_id (label ID) is required")
+    clean_name = _require_non_empty(name, "schedule name")
+    clean_tz = _require_non_empty(timezone, "timezone")
+    if not days:
+        raise ValueError("At least one day of week is required")
+    day_nums: list[int] = []
+    for d in days:
+        key = d.strip().lower()
+        if key not in DAY_OF_WEEK:
+            raise ValueError(f"Invalid day of week: {d!r}")
+        day_nums.append(DAY_OF_WEEK[key])
+    sh, sm = _parse_hhmm(start_hhmm, "start time")
+    eh, em = _parse_hhmm(end_hhmm, "end time")
+    if (sh, sm) == (eh, em):
+        raise ValueError("Schedule start time and end time cannot be identical")
+
+    wraps_midnight = (sh * 60 + sm) > (eh * 60 + em)
+    start_tod = encode_field_varint(1, sh) + encode_field_varint(2, sm)
+    end_tod = encode_field_varint(1, eh) + encode_field_varint(2, em)
+
+    window_bytes = bytearray()
+    for start_day in day_nums:
+        end_day = ((start_day % 7) + 1) if wraps_midnight else start_day
+        # bvvq: #1 start_day, #2 start_tod(bvnm), #3 end_day, #4 end_tod(bvnm)
+        w = (
+            encode_field_varint(1, start_day)
+            + encode_field_bytes(2, start_tod, emit_empty=True)
+            + encode_field_varint(3, end_day)
+            + encode_field_bytes(4, end_tod, emit_empty=True)
+        )
+        window_bytes.extend(encode_field_bytes(3, w))
+
+    # bvvp: #1 name, #2 timezone, #3 repeated bvvq
+    sched_msg = (
+        encode_field_string(1, clean_name)
+        + encode_field_string(2, clean_tz)
+        + bytes(window_bytes)
+    )
+    # bvqf: #1 policy_id (optional on create), #2 repeated station_set_ids, #3 bvvp
+    policy_msg = (
+        (encode_field_string(1, policy_id) if policy_id else b"")
+        + encode_repeated_string(2, sets)
+        + encode_field_bytes(3, sched_msg)
+    )
+    summary = {
+        "policy_id": policy_id or None,
+        "station_set_ids": sets,
+        "name": clean_name,
+        "days": [d.strip().lower() for d in days],
+        "start": f"{sh:02d}:{sm:02d}",
+        "end": f"{eh:02d}:{em:02d}",
+        "wraps_midnight": wraps_midnight,
+        "timezone": clean_tz,
+    }
+    return policy_msg, summary
+
+
+def create_blocking_schedule(
+    client: GoogleWifiClient,
+    group_id: str,
+    station_set_ids: list[str],
+    name: str,
+    days: list[str],
+    start_hhmm: str,
+    end_hhmm: str,
+    timezone: str = "UTC",
+) -> dict[str, Any]:
+    """Create a Family Wi-Fi pause schedule via FamilyHubService/CreateBlockingSchedule."""
+    gid = _require_non_empty(group_id, "group_id")
+    policy_msg, summary = _encode_blocking_schedule_policy(
+        station_set_ids, name, days, start_hhmm, end_hhmm, timezone
+    )
+    # bvql: #1 group_id, #2 bvqf
+    payload = encode_field_string(1, gid) + encode_field_bytes(2, policy_msg)
+    raw = client.grpc_unary(
+        METHOD_CREATE_BLOCKING_SCHEDULE,
+        payload,
+        is_write=True,
+        summary={"group_id": gid, **summary},
+    )
+    if isinstance(raw, dict):
+        return raw
+    return {"ok": True, "raw_hex": raw.hex()}
+
+
+def update_blocking_schedule(
+    client: GoogleWifiClient,
+    group_id: str,
+    policy_id: str,
+    station_set_ids: list[str],
+    name: str,
+    days: list[str],
+    start_hhmm: str,
+    end_hhmm: str,
+    timezone: str = "UTC",
+) -> dict[str, Any]:
+    """Update a Family Wi-Fi pause schedule via FamilyHubService/UpdateBlockingSchedule."""
+    gid = _require_non_empty(group_id, "group_id")
+    pid = _require_non_empty(policy_id, "policy_id")
+    policy_msg, summary = _encode_blocking_schedule_policy(
+        station_set_ids, name, days, start_hhmm, end_hhmm, timezone, policy_id=pid
+    )
+    mask = encode_field_mask(["station_set_ids", "schedule.name", "schedule.time_zone", "schedule.intervals"])
+    # bvqo: #1 group_id, #2 bvqf, #3 FieldMask
+    payload = (
+        encode_field_string(1, gid)
+        + encode_field_bytes(2, policy_msg)
+        + encode_field_bytes(3, mask)
+    )
+    raw = client.grpc_unary(
+        METHOD_UPDATE_BLOCKING_SCHEDULE,
+        payload,
+        is_write=True,
+        summary={"group_id": gid, **summary},
+    )
+    if isinstance(raw, dict):
+        return raw
+    return {"ok": True, "raw_hex": raw.hex()}
+
+
+def delete_blocking_schedule(
+    client: GoogleWifiClient,
+    group_id: str,
+    policy_id: str,
+) -> dict[str, Any]:
+    """Delete a Family Wi-Fi pause schedule via FamilyHubService/DeleteBlockingSchedule."""
+    gid = _require_non_empty(group_id, "group_id")
+    pid = _require_non_empty(policy_id, "policy_id")
+    # bvqn: #1 group_id, #2 policy_id
+    payload = encode_field_string(1, gid) + encode_field_string(2, pid)
+    summary = {"group_id": gid, "policy_id": pid}
+    raw = client.grpc_unary(METHOD_DELETE_BLOCKING_SCHEDULE, payload, is_write=True, summary=summary)
+    if isinstance(raw, dict):
+        return raw
+    return {"ok": True, "raw_hex": raw.hex()}
+
+
+def mesh_send_command(
+    client: GoogleWifiClient,
+    structure_id: str,
+    target_path: str,
+    command_type: str,
+    payload_bytes: bytes = b"",
+    *,
+    is_write: bool = True,
+) -> dict[str, Any]:
+    """Send a Home Graph / Matter trait command via MeshInteractionService/SendCommands.
+
+    Uses oauth_scope='oauth2:https://www.googleapis.com/auth/homegraph'.
+    Verified from alig.java & abnv.java:
+      bryy: #1 brzb(target: #1 structure_id, #2 resource_type=1), #2 brzp(#1 repeated brzk)
+      brzk: #1 target_path, #2 brzr(#1 command_type, #2 base64_payload, #5 google.protobuf.Any)
+    """
+    struct = _require_non_empty(structure_id, "structure_id")
+    tpath = _require_non_empty(target_path, "target_path")
+    ctype = _require_non_empty(command_type, "command_type")
+    type_url = ctype if ctype.startswith("type.googleapis.com/") else f"type.googleapis.com/{ctype}"
+    bare_type = ctype.removeprefix("type.googleapis.com/")
+
+    any_msg = encode_field_string(1, type_url) + encode_field_bytes(2, payload_bytes, emit_empty=True)
+    cmd_payload = (
+        encode_field_string(1, bare_type)
+        + encode_field_string(2, base64.b64encode(payload_bytes).decode("ascii"))
+        + encode_field_bytes(5, any_msg, emit_empty=True)
+    )
+    cmd = encode_field_string(1, tpath) + encode_field_bytes(2, cmd_payload)
+    batch = encode_field_bytes(1, cmd)
+    header = encode_field_string(1, struct) + encode_field_varint(2, 1)
+    payload = encode_field_bytes(1, header) + encode_field_bytes(2, batch)
+    summary = {
+        "structure_id": struct,
+        "target_path": tpath,
+        "command_type": bare_type,
+        "payload_bytes_len": len(payload_bytes),
+    }
+    raw = client.grpc_unary(
+        METHOD_MESH_SEND_COMMANDS,
+        payload,
+        is_write=is_write,
+        summary=summary,
+        oauth_scope=HOMEGRAPH_OAUTH_SCOPE,
+    )
+    if isinstance(raw, dict):
+        return raw
+    return parse_mesh_send_commands_response(raw)

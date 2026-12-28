@@ -133,12 +133,38 @@ All standard write RPCs return a wrapper message containing `#1 Operation` (`bvv
   - `bvqm`: `#1 group_id`, `#2 repeated bvqg`. `bvqp`: `#1 group_id`, `#2 repeated bvqg`, `#3 FieldMask("station_set_ids", "safe_filtering_mode", "domain_policies")`.
 - **`FamilyHubService/UpdateStationBlocking`** (`bvqq` → `bvqr` `#1 Operation`; `akkq.java:176-227`, `xlx.java`):
   - `#1 string group_id`, `#2 repeated string station_set_ids`, `#3 repeated string station_ids`, `#4 bool blocked`, `#5 Timestamp expiry` (empty/zero for indefinite).
-- **`VersionsService/GetApSoftwareStatus`** (`bvwz` → `bvxa`; `aniq.java:29-55`):
-  - Request: `#1 string group_id`, `#2 string ap_id`. Response: `#1 bool update_ready`.
+- **`VersionsService/GetApSoftwareStatus`** (`bvwz` → `bvxa`; `aniq.java:29-55`, `adsj.java:31-48`):
+  - **Corrected schema**: Request `bvwz`: `#1 string ap_version` (e.g. `14150.376.32`), `#2 string ap_model_id` (e.g. `BREEZE`). Response: `#1 bool update_required`.
+- **`FamilyHubService/CreateBlockingSchedule`** (`bvql` → `bvqf`; `acmx.java:468-504`), **`UpdateBlockingSchedule`** (`bvqo` → `btxv`), **`DeleteBlockingSchedule`** (`bvqn` → `btxv`; `acmx.java:650-675`):
+  - `bvqf`: `#1 string policy_id` (empty on create), `#2 repeated string station_set_ids`, `#3 bvvp schedule`.
+  - `bvvp`: `#1 string name`, `#2 string timezone`, `#3 repeated bvvq intervals`, `#4 bvwq temporary_modification`.
+  - `bvvq`: `#1 enum start_day` (`bvng`: `1`=Mon..`7`=Sun), `#2 bvnm start_tod` (`#1 hour`, `#2 minute`), `#3 enum end_day` (advances +1 day when wrapping midnight), `#4 bvnm end_tod`.
+  - `bvqo` adds `#3 google.protobuf.FieldMask` (`station_set_ids`, `schedule.name`, `schedule.time_zone`, `schedule.intervals`).
+- **`InsightsService/GetMeshSpeedTestResults`** (`bvsi` → `bvsj`; `bvse.java`):
+  - Request: `#1 string group_id`. Response: `#1 repeated bvsq` (`#1 Timestamp`, `#2 string client_ap_id`, `#4 int64 receive_bps`).
+- **`NetworkSettingsService/GetPpn`** (`bvtk` → `bvtm`; `adyt.java`):
+  - Request: `#1 string group_id`. Response: `#1 bool enabled`, `#3 repeated bvtl` (`#1 string station_id`, `#2 bool excluded`).
+- **`StationsService/UpdatePpnStationExclusionRules`** (`bvwi` → `bvwj`; `akks.java`):
+  - Request: `#1 string group_id`, `#2 repeated string excluded_station_ids`, `#3 repeated string included_station_ids`.
 - **`UtilityService/RebootGroupWhenUpdateReady`** (`bvwu` → `bvwv` empty; `anjf.java:18-45`):
   - `#1 string group_id`
 - **`UtilityService/RebootGroup`** (`bvws` → `bvwt`): `#1 string group_id`
 - **`OperationsService/GetOperationState`** (`bvvk` → `bvvl`): `#1 string operation_id` → `#1 enum state`
 
-### 2.9 Local-Only Settings (Not Cloud Write RPCs)
+### 2.9 Additional Namespaces on `googlehomefoyer-pa.googleapis.com:443`
+- **`home.cloud.fe.app.wifi.FrontendGroupsService/GetGroupOTAStatus`** (`bakb` → `bakc`; `anjj.java`, verified live):
+  - Request: `#1 string group_id`. Response: `#1 enum status` (`1`=`NOT_REQUIRED`, `2`=`UPDATE_READY`, `3`=`UPDATING`), `#2 string title`, `#3 Duration eta`, `#4 string subtitle`, `#5 Duration poll_interval`.
+- **`home.cloud.fe.app.wifi.FrontendMetricsService/GetHistoricalUsageMetrics`** (`bakf` → `bakg`; `akkr.java`, `aci.java:704-720`, verified live):
+  - Request: `#1 string group_id`, `#2 string timezone`. Response: `#1 bakl day` (1h interval), `#2 bakl week` (1d interval), `#3 bakl month` (1d interval), `#4/#5/#6 repeated bake speed_samples`.
+  - `bakl`: `#1 int64 tx_bytes`, `#2 int64 rx_bytes`, `#3 repeated bakj` (`#1 Timestamp`, `#2 tx_bytes`, `#3 rx_bytes`).
+- **`home.cloud.fe.app.wifi.FrontendMetricsService/GetStationHistoricalUsageMetrics`** (`bakh` → `baki`; `akkr.java`, `adyy.java:2505-2533`, verified live):
+  - Request: `#1 string group_id`, `#2 string timezone`. Response: `#1 map<string, bakk>` where `bakk` holds `#1 day`, `#2 week`, `#3 month` (`bakl`).
+- **`home.cloud.fe.app.wifi.FrontendSchedulingService/ListCurrentPauses`** (`bakr` → `baks`; `adzd.java:203-228`, verified live):
+  - Request: `#1 string group_id`. Response: `#1 map<string, bakt>` (`#1 enum reason`).
+- **`google.internal.home.platform.mesh.interaction.v1.MeshInteractionService/SendCommands`** (`bryy` → `bryz`; `alig.java:59-88`, `abnv.java:373-455`):
+  - **OAuth scope**: `oauth2:https://www.googleapis.com/auth/homegraph` (mintable with the same `gpsoauth` master token — verified live!).
+  - Request `bryy`: `#1 brzb` (`#1 string structure_id`, `#2 enum resource_type=1`), `#2 brzp` (`#1 repeated brzk`: `#1 string target_path`, `#2 brzr`: `#1 string command_type`, `#2 string base64_payload`, `#5 google.protobuf.Any`).
+  - Used by Google Home for Matter/Home Graph trait commands including `WiFiMeshStatus` (`cluster 1611070600`, `StartWifiMeshSpeedTestCommand`, `bjcf.java`).
+
+### 2.10 Local-Only Settings (Not Cloud Write RPCs)
 - **Bridge Mode / Network Mode** (`NetworkModeUpdateWorker.java`) and **WAN connection mode** (DHCP / Static WAN / PPPoE, `WanSettingsView.java`): Initiated locally over LAN/BLE because changing them interrupts cloud connectivity; no cloud write RPC exists in `NetworkSettingsService` (the cloud worker only polls the resulting operation).

@@ -236,8 +236,101 @@ def test_extended_grpc_commands_dry_run(tmp_path: Path, capsys):
     assert main(base + ["prioritize", "st-1", "--hours", "2", "--grpc", "--dry-run"]) == 0
     assert json.loads(capsys.readouterr().out)["method"].endswith("/UpdatePrioritizedStation")
 
-    assert main(base + ["firmware", "status", "--ap", "ap-1", "--dry-run"]) == 0
+    assert main(base + ["firmware", "status", "--version", "14150.376.32", "--model", "BREEZE", "--dry-run"]) == 0
     assert json.loads(capsys.readouterr().out)["method"].endswith("/GetApSoftwareStatus")
+
+    assert main(base + ["firmware", "ota-status", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/GetGroupOTAStatus")
 
     assert main(base + ["firmware", "reboot-when-ready", "--dry-run"]) == 0
     assert json.loads(capsys.readouterr().out)["method"].endswith("/RebootGroupWhenUpdateReady")
+
+    assert main(base + ["usage", "--period", "day", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/GetHistoricalUsageMetrics")
+
+    assert main(base + ["usage", "--by-device", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/GetStationHistoricalUsageMetrics")
+
+    assert main(base + ["pauses", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/ListCurrentPauses")
+
+    assert main(base + ["mesh-results", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/GetMeshSpeedTestResults")
+
+    assert main(base + ["ppn", "status", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/GetPpn")
+
+    assert main(base + ["ppn", "exclude", "--stations", "st-1", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/UpdatePpnStationExclusionRules")
+
+    assert (
+        main(
+            base
+            + [
+                "schedule",
+                "create",
+                "--labels",
+                "set-1",
+                "--name",
+                "Bedtime",
+                "--days",
+                "mon",
+                "tue",
+                "--start",
+                "21:00",
+                "--end",
+                "07:00",
+                "--dry-run",
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/CreateBlockingSchedule")
+
+    assert (
+        main(
+            base
+            + [
+                "schedule",
+                "update",
+                "--id",
+                "pol-1",
+                "--labels",
+                "set-1",
+                "--name",
+                "Bedtime",
+                "--days",
+                "mon",
+                "--start",
+                "22:00",
+                "--end",
+                "07:00",
+                "--dry-run",
+            ]
+        )
+        == 0
+    )
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/UpdateBlockingSchedule")
+
+    assert main(base + ["schedule", "delete", "--id", "pol-1", "--dry-run"]) == 0
+    assert json.loads(capsys.readouterr().out)["method"].endswith("/DeleteBlockingSchedule")
+
+    assert (
+        main(
+            base
+            + [
+                "mesh-command",
+                "--structure",
+                "struct-1",
+                "--target-path",
+                "dev/1/cmd",
+                "--command-type",
+                "example.StartCommand",
+                "--dry-run",
+            ]
+        )
+        == 0
+    )
+    mc_out = json.loads(capsys.readouterr().out)
+    assert mc_out["method"].endswith("/SendCommands")
+    assert mc_out["oauth_scope"] == "oauth2:https://www.googleapis.com/auth/homegraph"

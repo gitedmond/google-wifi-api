@@ -41,7 +41,13 @@ Google Wifi does not provide a desktop app or a writable local web interface (`1
 | Family Wi-Fi labels (groups) | `gwifi labels create\|update\|delete` | gRPC `StationsService/{Create,Update,Delete}StationSet` | Yes (`--wait`) |
 | Family Wi-Fi SafeSearch | `gwifi safe-search --labels <id...> --on\|--off [--create]` | gRPC `FamilyHubService/{Create,Update}ContentFilteringPolicies` | Yes |
 | Group / timed pause | `gwifi family-pause --on\|--off [--stations ...] [--labels ...] [--minutes N]` | gRPC `FamilyHubService/UpdateStationBlocking` | Yes (`--wait`) |
-| Firmware update status / reboot | `gwifi firmware status --ap <id>` / `reboot-when-ready` | gRPC `GetApSoftwareStatus` / `RebootGroupWhenUpdateReady` | Yes |
+| Firmware update status / reboot | `gwifi firmware status --version <v> --model <m>` / `ota-status` / `reboot-when-ready` | gRPC `GetApSoftwareStatus` / `GetGroupOTAStatus` / `RebootGroupWhenUpdateReady` | Yes |
+| Historical bandwidth usage | `gwifi usage [--by-device] [--period day\|week\|month] [--timezone TZ] [--series]` | gRPC `FrontendMetricsService/Get{,Station}HistoricalUsageMetrics` | Yes |
+| List active pauses | `gwifi pauses` | gRPC `FrontendSchedulingService/ListCurrentPauses` | Yes |
+| Historical mesh speed results | `gwifi mesh-results` | gRPC `InsightsService/GetMeshSpeedTestResults` | Yes |
+| PPN (VPN) status & exclusions | `gwifi ppn status` / `exclude\|include --stations ...` | gRPC `GetPpn` / `UpdatePpnStationExclusionRules` | Yes |
+| Recurring pause schedules | `gwifi schedule create\|update\|delete ...` | gRPC `FamilyHubService/{Create,Update,Delete}BlockingSchedule` | Yes |
+| Matter / Home Graph trait cmd | `gwifi mesh-command --structure <id> --target-path <p> --command-type <t>` | gRPC `MeshInteractionService/SendCommands` (`homegraph` scope) | Yes |
 
 All gRPC write schemas were extracted from Google Home Android `4.42.29.2` and documented in [schemas/PHASE2_FINDINGS.md](schemas/PHASE2_FINDINGS.md) and [API_AUDIT.md](API_AUDIT.md).
 
@@ -151,16 +157,29 @@ gwifi psks [--no-redact]
 # Per-device Wi-Fi speed test (Wifiblaster) & firmware status
 gwifi device-speedtest run --stations <station_id> --wait
 gwifi device-speedtest results [--all]
-gwifi firmware status --ap <ap_id>
+gwifi firmware status --version 14150.376.32 --model BREEZE
+gwifi firmware ota-status
 gwifi firmware reboot-when-ready
 
-# Privacy / Cloud Services & Family Wi-Fi (labels, SafeSearch, group/timed pause)
+# Historical bandwidth usage, active pauses, mesh speed results, PPN
+gwifi usage [--by-device] [--period day|week|month] [--timezone America/New_York] [--series]
+gwifi pauses
+gwifi mesh-results
+gwifi ppn status
+gwifi ppn exclude --stations <station_id>
+
+# Privacy / Cloud Services & Family Wi-Fi (labels, SafeSearch, group/timed pause, schedules)
 gwifi privacy --cloud-services on --anonymous-stats off --wait
 gwifi labels create --name "Kids" --stations <station_id>
 gwifi labels update --id <set_id> --name "Kids Devices" --stations <st1> <st2> --wait
 gwifi labels delete --id <set_id> --wait
 gwifi safe-search --labels <set_id> --on|--off [--create]
 gwifi family-pause --on --labels <set_id> --minutes 60 --wait
+gwifi schedule create --labels <set_id> --name "Bedtime" --days mon tue wed thu fri --start 22:00 --end 07:00 --timezone America/New_York
+gwifi schedule delete --id <policy_id>
+
+# Generic Home Graph / Matter trait command (homegraph OAuth scope)
+gwifi mesh-command --structure <structure_id> --target-path <target_path> --command-type <type_url> [--payload-base64 <b64>]
 ```
 
 ### Python Library Usage
@@ -228,7 +247,7 @@ If a future Google Home Android update changes or adds gRPC RPCs:
 python -m pytest -v
 ```
 
-*(All 34 unit tests run offline using mock fixtures such as `MyHomeWifi` and require no real credentials or network access.)*
+*(All 35 unit tests run offline using mock fixtures such as `MyHomeWifi` and require no real credentials or network access.)*
 
 ---
 

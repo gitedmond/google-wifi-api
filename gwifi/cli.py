@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import base64
 import getpass
 import json
 import sys
@@ -524,12 +525,134 @@ def cmd_firmware(args: argparse.Namespace) -> int:
     client, cfg = _build_client(args, dry_run=args.dry_run)
     gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
     if args.fw_action == "status":
-        _print_json(settings.get_ap_software_status(client, gid, args.ap))
+        _print_json(settings.get_ap_software_status(client, args.version, args.model))
+        return 0
+    if args.fw_action == "ota-status":
+        _print_json(settings.get_group_ota_status(client, gid))
         return 0
     if args.fw_action == "reboot-when-ready":
         _print_json(settings.reboot_when_update_ready(client, gid))
         return 0
     raise ValueError(f"Unknown firmware action: {args.fw_action}")
+
+
+def cmd_usage(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    if args.by_device:
+        data = settings.get_station_historical_usage(
+            client, gid, timezone=args.timezone, include_series=args.series
+        )
+    else:
+        data = settings.get_historical_usage(
+            client, gid, timezone=args.timezone, include_series=args.series
+        )
+    if args.period and isinstance(data, dict) and not data.get("dry_run"):
+        if args.by_device:
+            filtered = {
+                sid: {args.period: buckets[args.period]}
+                for sid, buckets in data.get("stations", {}).items()
+                if args.period in buckets
+            }
+            data = {"period": args.period, "stations": filtered, "count": len(filtered)}
+        else:
+            bucket = data.get("usage", {}).get(args.period)
+            out: dict[str, Any] = {"period": args.period, "usage": bucket}
+            if args.series and "speed_samples" in data:
+                out["speed_samples"] = data["speed_samples"].get(args.period, [])
+            data = out
+    _print_json(data)
+    return 0
+
+
+def cmd_pauses(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    _print_json(settings.list_current_pauses(client, gid))
+    return 0
+
+
+def cmd_mesh_results(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    _print_json(settings.get_mesh_speedtest_results_grpc(client, gid))
+    return 0
+
+
+def cmd_ppn(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    if args.ppn_action == "status":
+        _print_json(settings.get_ppn(client, gid))
+        return 0
+    if args.ppn_action == "exclude":
+        _print_json(
+            settings.update_ppn_station_exclusion_rules(
+                client, gid, exclude_station_ids=args.stations
+            )
+        )
+        return 0
+    if args.ppn_action == "include":
+        _print_json(
+            settings.update_ppn_station_exclusion_rules(
+                client, gid, include_station_ids=args.stations
+            )
+        )
+        return 0
+    raise ValueError(f"Unknown ppn action: {args.ppn_action}")
+
+
+def cmd_schedule(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    if args.sched_action == "create":
+        _print_json(
+            settings.create_blocking_schedule(
+                client,
+                gid,
+                args.labels,
+                args.name,
+                args.days,
+                args.start,
+                args.end,
+                timezone=args.timezone,
+            )
+        )
+        return 0
+    if args.sched_action == "update":
+        _print_json(
+            settings.update_blocking_schedule(
+                client,
+                gid,
+                args.id,
+                args.labels,
+                args.name,
+                args.days,
+                args.start,
+                args.end,
+                timezone=args.timezone,
+            )
+        )
+        return 0
+    if args.sched_action == "delete":
+        _print_json(settings.delete_blocking_schedule(client, gid, args.id))
+        return 0
+    raise ValueError(f"Unknown schedule action: {args.sched_action}")
+
+
+def cmd_mesh_command(args: argparse.Namespace) -> int:
+    client, _ = _build_client(args, dry_run=args.dry_run)
+    payload_bytes = base64.b64decode(args.payload_base64) if args.payload_base64 else b""
+    _print_json(
+        settings.mesh_send_command(
+            client,
+            args.structure,
+            args.target_path,
+            args.command_type,
+            payload_bytes=payload_bytes,
+        )
+    )
+    return 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -808,14 +931,94 @@ def build_parser() -> argparse.ArgumentParser:
     p_fw = sub.add_parser("firmware", help="Check AP firmware update status or reboot when ready (gRPC)")
     fw_sub = p_fw.add_subparsers(dest="fw_action", required=True)
 
-    p_fw_s = fw_sub.add_parser("status", help="Check if a firmware update is ready for an access point")
-    p_fw_s.add_argument("--ap", required=True, help="Access point ID")
+    p_fw_s = fw_sub.add_parser("status", help="Check if a firmware update is required (ap_version + model_id)")
+    p_fw_s.add_argument("--version", required=True, help="AP software version (e.g. 14150.376.32)")
+    p_fw_s.add_argument("--model", required=True, help="AP model ID (e.g. BREEZE)")
     p_fw_s.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
     p_fw_s.set_defaults(func=cmd_firmware)
+
+    p_fw_ota = fw_sub.add_parser("ota-status", help="Get group OTA update status (FrontendGroupsService)")
+    p_fw_ota.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_fw_ota.set_defaults(func=cmd_firmware)
 
     p_fw_r = fw_sub.add_parser("reboot-when-ready", help="Reboot network when firmware update is ready")
     p_fw_r.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
     p_fw_r.set_defaults(func=cmd_firmware)
+
+    p_usage = sub.add_parser(
+        "usage", help="Fetch 1d/7d/30d historical bandwidth usage (FrontendMetricsService gRPC)"
+    )
+    p_usage.add_argument("--by-device", action="store_true", help="Break down usage per station")
+    p_usage.add_argument("--period", choices=["day", "week", "month"], default=None, help="Filter to one period")
+    p_usage.add_argument("--timezone", default="UTC", help="IANA timezone ID (default: UTC)")
+    p_usage.add_argument("--series", action="store_true", help="Include timestamped data points")
+    p_usage.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_usage.set_defaults(func=cmd_usage)
+
+    p_pauses = sub.add_parser("pauses", help="List currently paused stations (FrontendSchedulingService gRPC)")
+    p_pauses.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_pauses.set_defaults(func=cmd_pauses)
+
+    p_mr = sub.add_parser("mesh-results", help="Fetch historical mesh speed test results (gRPC)")
+    p_mr.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_mr.set_defaults(func=cmd_mesh_results)
+
+    p_ppn = sub.add_parser("ppn", help="Inspect or manage PPN (VPN) station exclusion rules (gRPC)")
+    ppn_sub = p_ppn.add_subparsers(dest="ppn_action", required=True)
+
+    p_ppn_s = ppn_sub.add_parser("status", help="Show PPN status and per-station exclusion rules")
+    p_ppn_s.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_ppn_s.set_defaults(func=cmd_ppn)
+
+    p_ppn_ex = ppn_sub.add_parser("exclude", help="Exclude station(s) from PPN")
+    p_ppn_ex.add_argument("--stations", nargs="+", required=True, help="Station ID(s) to exclude")
+    p_ppn_ex.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_ppn_ex.set_defaults(func=cmd_ppn)
+
+    p_ppn_in = ppn_sub.add_parser("include", help="Remove station(s) from PPN exclusion list")
+    p_ppn_in.add_argument("--stations", nargs="+", required=True, help="Station ID(s) to include")
+    p_ppn_in.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_ppn_in.set_defaults(func=cmd_ppn)
+
+    p_sched = sub.add_parser("schedule", help="Manage Family Wi-Fi recurring pause schedules (gRPC)")
+    sc_sub = p_sched.add_subparsers(dest="sched_action", required=True)
+
+    p_sc_c = sc_sub.add_parser("create", help="Create a recurring pause schedule")
+    p_sc_c.add_argument("--labels", nargs="+", required=True, help="Family Wi-Fi label ID(s)")
+    p_sc_c.add_argument("--name", required=True, help="Schedule name (e.g. Bedtime)")
+    p_sc_c.add_argument("--days", nargs="+", required=True, help="Days (mon tue wed thu fri sat sun)")
+    p_sc_c.add_argument("--start", required=True, help="Start time HH:MM (24h)")
+    p_sc_c.add_argument("--end", required=True, help="End time HH:MM (24h)")
+    p_sc_c.add_argument("--timezone", default="UTC", help="IANA timezone ID (default: UTC)")
+    p_sc_c.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_sc_c.set_defaults(func=cmd_schedule)
+
+    p_sc_u = sc_sub.add_parser("update", help="Update an existing recurring pause schedule")
+    p_sc_u.add_argument("--id", required=True, help="Schedule policy ID")
+    p_sc_u.add_argument("--labels", nargs="+", required=True, help="Family Wi-Fi label ID(s)")
+    p_sc_u.add_argument("--name", required=True, help="Schedule name")
+    p_sc_u.add_argument("--days", nargs="+", required=True, help="Days (mon tue wed thu fri sat sun)")
+    p_sc_u.add_argument("--start", required=True, help="Start time HH:MM (24h)")
+    p_sc_u.add_argument("--end", required=True, help="End time HH:MM (24h)")
+    p_sc_u.add_argument("--timezone", default="UTC", help="IANA timezone ID (default: UTC)")
+    p_sc_u.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_sc_u.set_defaults(func=cmd_schedule)
+
+    p_sc_d = sc_sub.add_parser("delete", help="Delete a recurring pause schedule")
+    p_sc_d.add_argument("--id", required=True, help="Schedule policy ID")
+    p_sc_d.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_sc_d.set_defaults(func=cmd_schedule)
+
+    p_mc = sub.add_parser(
+        "mesh-command",
+        help="Send a Home Graph / Matter trait command (MeshInteractionService/SendCommands, homegraph scope)",
+    )
+    p_mc.add_argument("--structure", required=True, help="Home Graph structure ID")
+    p_mc.add_argument("--target-path", required=True, help="Target device/trait command path")
+    p_mc.add_argument("--command-type", required=True, help="Protobuf command type URL (without or with type.googleapis.com/)")
+    p_mc.add_argument("--payload-base64", default="", help="Optional base64-encoded command payload")
+    p_mc.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_mc.set_defaults(func=cmd_mesh_command)
 
     return parser
 
