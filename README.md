@@ -9,6 +9,8 @@ Control and automate **Google Wifi** and **Nest Wifi** routers from **Windows, L
 
 Google Wifi does not provide a desktop app or a writable local web interface (`192.168.86.1/api/v1/status` is read-only). `gwifi` talks directly to Google's cloud Foyer API (`googlehomefoyer-pa.googleapis.com`) using both **REST v2** and **reverse-engineered Proto3 gRPC** (`NetworkSettingsService` **23/23**, `StationsService` **9/9**), plus the router's local `:8443` `/api/v1/wan-configuration` API.
 
+> **Disclaimer:** `gwifi` is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.
+
 ## Five Ways to Use `gwifi` (`v0.6.2`)
 
 1. **Python CLI & Library (PyPI):** `pip install gwifi` (or `pipx install gwifi`) — automated via GitHub Actions Trusted Publishing (`.github/workflows/publish-pypi.yml`).
