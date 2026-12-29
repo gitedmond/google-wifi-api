@@ -23,6 +23,13 @@ def main() -> int:
         "gwifi.settings",
         "gwifi.local",
         "gwifi.proto_wire",
+        "gwifi.iac",
+        "gwifi.exporter",
+        "gwifi.watch",
+        "gwifi.doctor",
+        "gwifi.dns_watchdog",
+        "gwifi.schema_diff",
+        "yaml",
         "uvicorn.logging",
         "uvicorn.loops",
         "uvicorn.loops.auto",
@@ -53,7 +60,7 @@ def main() -> int:
         "--paths",
         str(ROOT),
     ]
-    for pkg in ("gpsoauth", "grpcio", "requests", "fastapi", "uvicorn"):
+    for pkg in ("gpsoauth", "grpcio", "requests", "fastapi", "uvicorn", "PyYAML"):
         cmd.extend(["--copy-metadata", pkg])
     for mod in hidden_imports:
         cmd.extend(["--hidden-import", mod])

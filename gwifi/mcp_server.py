@@ -6,7 +6,7 @@ import argparse
 from pathlib import Path
 from typing import Any, Literal, Sequence
 
-from . import local, settings
+from . import doctor, iac, local, settings
 from .auth import DEFAULT_CONFIG_PATH, GoogleWifiAuthError, GoogleWifiError, load_config
 from .client import GoogleWifiClient, redact_sensitive
 
@@ -462,6 +462,54 @@ def create_mcp_server(
             return redact_sensitive(client.reboot_ap(ap_id))
         gid = _resolve_gid(client, cfg, group_id, allow_placeholder=dry_run)
         return redact_sensitive(client.reboot_group(gid))
+
+    @mcp.tool(description="Run deterministic Google Wifi health and security audit (`gwifi doctor`).")
+    def gwifi_doctor(
+        offline: bool = True,
+        group_id: str | None = None,
+    ) -> dict[str, Any]:
+        client, cfg = _build_client(dry_run=False)
+        gid = _resolve_gid(client, cfg, group_id)
+        return redact_sensitive(doctor.run_doctor_live(client, gid, offline=offline))
+
+    @mcp.tool(description="Export declarative, secret-free Google Wifi configuration as YAML.")
+    def gwifi_export_config(group_id: str | None = None) -> dict[str, Any]:
+        client, cfg = _build_client(dry_run=False)
+        gid = _resolve_gid(client, cfg, group_id)
+        state = iac.export_state(client, gid)
+        return redact_sensitive({"state": state, "yaml": iac.dump_yaml(state)})
+
+    @mcp.tool(description="Compute drift plan comparing desired YAML config against live Google Wifi state.")
+    def gwifi_plan_config(
+        yaml_text: str,
+        prune: bool = False,
+        group_id: str | None = None,
+    ) -> dict[str, Any]:
+        desired = iac.load_state_text(yaml_text)
+        client, cfg = _build_client(dry_run=False)
+        gid = _resolve_gid(client, cfg, group_id)
+        current = iac.export_state(client, gid, include_metadata=False)
+        plan = iac.compute_plan(current, desired, prune=prune)
+        return redact_sensitive({**plan, "formatted": iac.format_plan(plan)})
+
+    @mcp.tool(description="Apply a declarative YAML config in dependency order. Defaults to dry_run=True.")
+    def gwifi_apply_config(
+        yaml_text: str,
+        prune: bool = False,
+        dry_run: bool = True,
+        wait: bool = False,
+        group_id: str | None = None,
+    ) -> dict[str, Any]:
+        desired = iac.load_state_text(yaml_text)
+        client, cfg = _build_client(dry_run=dry_run)
+        gid = _resolve_gid(client, cfg, group_id, allow_placeholder=dry_run)
+        if dry_run and not _has_creds(cfg):
+            current: dict[str, Any] = {"schema_version": iac.SCHEMA_VERSION}
+        else:
+            read_client = client if not client.dry_run else _build_client(dry_run=False)[0]
+            current = iac.export_state(read_client, gid, include_metadata=False)
+        plan = iac.compute_plan(current, desired, prune=prune)
+        return redact_sensitive(iac.apply_plan(client, gid, plan, dry_run=dry_run, wait=wait))
 
     return mcp
 

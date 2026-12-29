@@ -11,7 +11,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
-from .. import __version__, local, settings
+from .. import __version__, doctor, iac, local, settings
 from ..auth import (
     DEFAULT_CONFIG_PATH,
     GoogleWifiError,
@@ -171,6 +171,18 @@ class LabelsActionRequest(BaseModel):
     id: str | None = None
     name: str | None = None
     station_ids: list[str] | None = None
+    dry_run: bool = True
+    wait: bool = False
+
+
+class PlanActionRequest(BaseModel):
+    yaml_text: str
+    prune: bool = False
+
+
+class ApplyActionRequest(BaseModel):
+    yaml_text: str
+    prune: bool = False
     dry_run: bool = True
     wait: bool = False
 
@@ -487,6 +499,62 @@ def create_app(
         if demo:
             return demo_data.get_demo_snapshot()["local_status"]
         return run_safe(lambda: local.get_local_status(router_ip=ip, timeout=5, redact=True))
+
+    @app.get("/api/doctor", dependencies=[Depends(require_ui_token)])
+    def api_doctor(offline: bool = Query(default=False)) -> dict[str, Any]:
+        if demo:
+            return doctor.run_doctor_live(None, demo_data.DEMO_GROUP_ID, offline=True, demo=True)
+        return run_safe(lambda: (lambda c, cfg: doctor.run_doctor_live(c, resolve_gid(c, cfg), offline=offline))(*make_client()))
+
+    @app.get("/api/export", dependencies=[Depends(require_ui_token)])
+    def api_export() -> dict[str, Any]:
+        if demo:
+            raw = demo_data.get_demo_snapshot()
+            st = iac.export_group_state(raw["groups"]["groups"][0], raw["stations"], group_id=demo_data.DEMO_GROUP_ID)
+            return {"state": st, "yaml": iac.dump_yaml(st)}
+
+        def _work() -> dict[str, Any]:
+            client, cfg = make_client(dry_run=False)
+            gid = resolve_gid(client, cfg)
+            st = iac.export_state(client, gid)
+            return {"state": st, "yaml": iac.dump_yaml(st)}
+
+        return run_safe(_work)
+
+    @app.post("/api/plan", dependencies=[Depends(require_ui_token)])
+    def api_plan(req: PlanActionRequest) -> dict[str, Any]:
+        def _work() -> dict[str, Any]:
+            desired = iac.load_state_text(req.yaml_text)
+            if demo:
+                raw = demo_data.get_demo_snapshot()
+                cur = iac.export_group_state(raw["groups"]["groups"][0], raw["stations"], include_metadata=False, group_id=demo_data.DEMO_GROUP_ID)
+            else:
+                client, cfg = make_client(dry_run=False)
+                gid = resolve_gid(client, cfg)
+                cur = iac.export_state(client, gid, include_metadata=False)
+            plan = iac.compute_plan(cur, desired, prune=req.prune)
+            return {**plan, "formatted": iac.format_plan(plan)}
+
+        return run_safe(_work)
+
+    @app.post("/api/apply", dependencies=[Depends(require_ui_token)])
+    def api_apply(req: ApplyActionRequest) -> dict[str, Any]:
+        def _work() -> dict[str, Any]:
+            desired = iac.load_state_text(req.yaml_text)
+            if demo:
+                raw = demo_data.get_demo_snapshot()
+                cur = iac.export_group_state(raw["groups"]["groups"][0], raw["stations"], include_metadata=False, group_id=demo_data.DEMO_GROUP_ID)
+                plan = iac.compute_plan(cur, desired, prune=req.prune)
+                dry_client = GoogleWifiClient("", "", "", dry_run=True)
+                return iac.apply_plan(dry_client, demo_data.DEMO_GROUP_ID, plan, dry_run=True, wait=req.wait)
+            client, cfg = make_client(dry_run=req.dry_run)
+            gid = resolve_gid(client, cfg, allow_placeholder=req.dry_run)
+            read_client = client if not client.dry_run else make_client(dry_run=False)[0]
+            cur = iac.export_state(read_client, gid, include_metadata=False)
+            plan = iac.compute_plan(cur, desired, prune=req.prune)
+            return iac.apply_plan(client, gid, plan, dry_run=req.dry_run, wait=req.wait)
+
+        return run_safe(_work)
 
     # --- Actions (every write supports dry_run) ---
 

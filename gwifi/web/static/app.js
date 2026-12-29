@@ -961,6 +961,150 @@ async function runSpeedtestAction(kind) {
   if (!state.dryRun && kind === "mesh") await loadSystem();
 }
 
+/* v1.0.0: Network Health Doctor */
+let lastDoctorChecks = [];
+
+async function runDoctorAudit() {
+  const pill = document.getElementById("doctor-score-pill");
+  const list = document.getElementById("doctor-checks-list");
+  if (!pill || !list) return;
+  pill.textContent = "Checking…";
+  pill.className = "status-pill pill-info";
+  try {
+    const report = await apiFetch("/api/doctor");
+    const grade = report.grade || "—";
+    const score = Number(report.score ?? 0);
+    pill.textContent = `${score}/100 (${grade})`;
+    pill.className = `status-pill ${score >= 85 ? "pill-ok" : score >= 65 ? "pill-warn" : "pill-err"}`;
+    lastDoctorChecks = report.checks || [];
+    list.innerHTML = lastDoctorChecks.map((chk, idx) => {
+      const sev = String(chk.severity || "info").toLowerCase();
+      const badgeCls = sev === "pass" ? "pill-ok" : sev === "crit" ? "pill-err" : sev === "warn" ? "pill-warn" : "pill-info";
+      const fixBtn = chk.fix_action
+        ? `<button class="btn btn-tonal btn-sm" onclick="applyDoctorFix(${idx})">${state.dryRun ? "Preview: " : ""}${esc(chk.fix_action.label)}</button>`
+        : "";
+      return `<div class="doctor-row">
+        <div class="doctor-row-main">
+          <div class="doctor-row-head">
+            <span class="badge badge-sm ${badgeCls}">${esc(sev.toUpperCase())}</span>
+            <span class="row-title">${esc(chk.title)}</span>
+          </div>
+          <div class="body-small">${esc(chk.summary)}</div>
+          ${chk.recommendation ? `<div class="body-small muted">${esc(chk.recommendation)}</div>` : ""}
+        </div>
+        ${fixBtn}
+      </div>`;
+    }).join("");
+    recordLog("Doctor audit", report);
+  } catch (err) {
+    pill.textContent = "Error";
+    pill.className = "status-pill pill-err";
+    list.innerHTML = `<div class="body-small muted">Audit failed: ${esc(err.message)}</div>`;
+  }
+}
+
+async function applyDoctorFix(idx) {
+  const chk = lastDoctorChecks[idx];
+  if (!chk || !chk.fix_action) return;
+  const fix = chk.fix_action;
+  if (!state.dryRun) {
+    const ok = await confirmAction({
+      icon: "build",
+      title: `Apply fix: ${fix.label}?`,
+      message: `This will run ${fix.cli || fix.endpoint} on your live Google Wifi network.`,
+      confirmLabel: "Apply fix",
+    });
+    if (!ok) return;
+  }
+  await runAction(fix.label, fix.endpoint, {
+    ...(fix.payload || {}),
+    dry_run: state.dryRun,
+    wait: !state.dryRun,
+  }, { refreshAfter: true });
+  if (!state.dryRun) await runDoctorAudit();
+}
+
+/* v1.0.0: Declarative Backup & Drift (YAML) */
+async function exportYamlConfig() {
+  const area = document.getElementById("iac-yaml-input");
+  const out = document.getElementById("iac-plan-output");
+  try {
+    const data = await apiFetch("/api/export");
+    area.value = data.yaml || "";
+    out.classList.add("hidden");
+    showSnackbar("Exported current router configuration (secrets redacted)");
+    recordLog("Export YAML", data.state);
+  } catch (err) {
+    showSnackbar(`Export failed: ${err.message}`, true);
+  }
+}
+
+function downloadYamlConfig() {
+  const text = document.getElementById("iac-yaml-input").value;
+  if (!text.trim()) {
+    showSnackbar("Click Export YAML first");
+    return;
+  }
+  const blob = new Blob([text], { type: "application/x-yaml;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = "network.yaml";
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+async function previewIacPlan() {
+  const yaml_text = document.getElementById("iac-yaml-input").value;
+  const prune = document.getElementById("iac-prune-check").checked;
+  const out = document.getElementById("iac-plan-output");
+  if (!yaml_text.trim()) {
+    showSnackbar("Export or paste a YAML configuration first");
+    return;
+  }
+  try {
+    const plan = await apiFetch("/api/plan", {
+      method: "POST",
+      body: JSON.stringify({ yaml_text, prune }),
+    });
+    out.textContent = plan.formatted || JSON.stringify(plan, null, 2);
+    out.classList.remove("hidden");
+    recordLog("Drift plan", plan);
+    showSnackbar(plan.has_changes ? `Drift detected: ${plan.summary.total} change(s)` : "No drift detected");
+  } catch (err) {
+    out.textContent = `Error: ${err.message}`;
+    out.classList.remove("hidden");
+    showSnackbar(`Plan failed: ${err.message}`, true);
+  }
+}
+
+async function applyIacPlan() {
+  const yaml_text = document.getElementById("iac-yaml-input").value;
+  const prune = document.getElementById("iac-prune-check").checked;
+  if (!yaml_text.trim()) {
+    showSnackbar("Export or paste a YAML configuration first");
+    return;
+  }
+  if (!state.dryRun) {
+    const ok = await confirmAction({
+      icon: "sync",
+      title: "Apply declarative config?",
+      message: prune
+        ? "This will apply all changes AND delete unmanaged list items on your live router."
+        : "This will apply the planned changes to your live Google Wifi router.",
+      confirmLabel: "Apply plan",
+      danger: prune,
+    });
+    if (!ok) return;
+  }
+  await runAction("Apply YAML plan", "/api/apply", {
+    yaml_text,
+    prune,
+    dry_run: state.dryRun,
+    wait: !state.dryRun,
+  }, { refreshAfter: true });
+}
+
 async function requestReboot(apId = null, name = "entire mesh") {
   if (!state.dryRun) {
     const ok = await confirmAction({

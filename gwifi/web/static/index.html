@@ -14,7 +14,7 @@
     href="https://fonts.googleapis.com/css2?family=Material+Symbols+Rounded:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200"
     rel="stylesheet"
   />
-  <link rel="stylesheet" href="/static/styles.css?v=0.6.0" />
+  <link rel="stylesheet" href="/static/styles.css?v=1.0.0" />
 </head>
 <body>
   <div class="app-shell">
@@ -522,6 +522,34 @@
                 </div>
               </div>
             </div>
+
+            <div class="card card-outlined mt-12" id="iac-card">
+              <div class="card-head">
+                <div class="card-head-title">
+                  <span class="material-symbols-rounded card-head-icon">description</span>
+                  <div>
+                    <h2 class="title-medium">Backup &amp; drift (YAML)</h2>
+                    <p class="body-small muted">Declarative secret-free export, drift diff plan, and safe apply.</p>
+                  </div>
+                </div>
+                <div class="row-gap">
+                  <button class="btn btn-tonal btn-sm" onclick="exportYamlConfig()">Export YAML</button>
+                  <button class="btn btn-outlined btn-sm" onclick="downloadYamlConfig()">Download</button>
+                </div>
+              </div>
+              <textarea id="iac-yaml-input" class="outlined-input code-textarea" rows="8" placeholder="Click Export YAML to load your current router configuration, edit values, then click Preview drift plan."></textarea>
+              <div class="card-actions">
+                <label class="row-gap body-small muted" style="cursor:pointer;">
+                  <input type="checkbox" id="iac-prune-check" />
+                  <span>Prune removed list items (static IPs, port forwards, labels)</span>
+                </label>
+                <div class="row-gap">
+                  <button class="btn btn-outlined" onclick="previewIacPlan()">Preview drift plan</button>
+                  <button class="btn btn-filled" onclick="applyIacPlan()">Apply plan</button>
+                </div>
+              </div>
+              <pre class="code-box hidden mt-12" id="iac-plan-output"></pre>
+            </div>
           </section>
 
           <!-- 4. Wi-Fi Networks -->
@@ -774,7 +802,26 @@
             <div class="view-header">
               <div>
                 <h1 class="headline-medium">Diagnostics</h1>
-                <p class="body-medium muted">Speed tests, firmware updates, mesh reboot, and local router telemetry.</p>
+                <p class="body-medium muted">Network health doctor, speed tests, firmware updates, mesh reboot, and local telemetry.</p>
+              </div>
+            </div>
+
+            <div class="card card-outlined mb-16" id="doctor-card">
+              <div class="card-head">
+                <div class="card-head-title">
+                  <span class="material-symbols-rounded card-head-icon">health_and_safety</span>
+                  <div>
+                    <h2 class="title-medium">Network health doctor</h2>
+                    <p class="body-small muted">Checks WAN, Double NAT, DNS latency, mesh backhaul, UPnP/WPA3, port forwards, and bands.</p>
+                  </div>
+                </div>
+                <div class="row-gap">
+                  <span class="status-pill pill-info" id="doctor-score-pill">—</span>
+                  <button class="btn btn-tonal btn-sm" onclick="runDoctorAudit()">Run audit</button>
+                </div>
+              </div>
+              <div class="stack-sm" id="doctor-checks-list">
+                <div class="body-small muted">Click <strong>Run audit</strong> to inspect your network health and recommended fixes.</div>
               </div>
             </div>
 
@@ -883,6 +930,6 @@
     <button class="snackbar-action hidden" id="snackbar-action" onclick="openInspector()">View payload</button>
   </div>
 
-  <script src="/static/app.js?v=0.6.0"></script>
+  <script src="/static/app.js?v=1.0.0"></script>
 </body>
 </html>

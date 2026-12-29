@@ -13,3 +13,49 @@ services:
     environment:
       # Optional: set a bearer token required on API calls via X-GWIFI-Token header
       - GWIFI_UI_TOKEN=
+
+  gwifi-exporter:
+    build: .
+    container_name: gwifi-exporter
+    profiles: ["observability"]
+    restart: unless-stopped
+    command: ["gwifi", "exporter", "--host", "0.0.0.0", "--port", "9876", "--interval", "30"]
+    ports:
+      - "9876:9876"
+    volumes:
+      - ./config:/root/.config/gwifi:ro
+
+  gwifi-watch:
+    build: .
+    container_name: gwifi-watch
+    profiles: ["observability"]
+    restart: unless-stopped
+    command:
+      - "gwifi"
+      - "watch"
+      - "--interval"
+      - "60"
+      - "--webhook"
+      - "${GWIFI_WEBHOOK_URL:-}"
+      - "--format"
+      - "${GWIFI_WEBHOOK_FORMAT:-generic}"
+    volumes:
+      - ./config:/root/.config/gwifi
+
+  gwifi-dns-watchdog:
+    build: .
+    container_name: gwifi-dns-watchdog
+    profiles: ["failover"]
+    restart: unless-stopped
+    network_mode: host
+    command:
+      - "gwifi"
+      - "dns-watchdog"
+      - "--primary"
+      - "${GWIFI_DNS_PRIMARY:-192.168.86.53}"
+      - "--fallback"
+      - "${GWIFI_DNS_FALLBACK:-1.1.1.1}"
+      - "--interval"
+      - "30"
+    volumes:
+      - ./config:/root/.config/gwifi

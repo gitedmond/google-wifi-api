@@ -11,7 +11,7 @@ Google Wifi does not provide a desktop app or a writable local web interface (`1
 
 > **Disclaimer:** `gwifi` is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.
 
-## Five Ways to Use `gwifi` (`v0.6.2`)
+## Five Ways to Use `gwifi` (`v1.0.0`)
 
 1. **Python CLI & Library (PyPI):** `pip install gwifi` (or `pipx install gwifi`) — automated via GitHub Actions Trusted Publishing (`.github/workflows/publish-pypi.yml`).
 2. **Local Web Dashboard (`gwifi ui` + Docker):** Material Design 3 router admin portal at `http://127.0.0.1:8787` with Light/Dark themes, guided Google sign-in, live mesh status, device controls, usage bars, **Dry-Run Preview**, and optional `GWIFI_UI_TOKEN` protection (`Dockerfile` & `docker-compose.yml`).
@@ -390,6 +390,48 @@ python -m pytest -v
 ```
 
 *(All offline unit tests run using mock fixtures such as `MyHomeWifi` and require no real credentials or network access.)*
+
+---
+
+## `v1.0.0` Platform Verticals
+
+Beyond parity with the Google Home app, `gwifi v1.0.0` adds four production-grade control-plane workflows:
+
+### 1. Declarative Backup, Restore & Drift Detection (`gwifi/iac.py`)
+```bash
+gwifi export -o network.yaml                 # Secret-free declarative config backup
+gwifi plan -f network.yaml --exit-code       # Terraform-style diff (0=clean, 2=drift)
+gwifi apply -f network.yaml --dry-run        # Preview ordered changes (lan → static_ips → port_forwards → dns → features → labels)
+gwifi apply -f network.yaml --wait --yes     # Apply changes live (add --prune to remove unmanaged list items)
+```
+Also available in the Web/Desktop UI (**Network settings → Backup & drift (YAML)**) and MCP server (`gwifi_export_config`, `gwifi_plan_config`, `gwifi_apply_config`).
+
+### 2. Observability & Alerting (`gwifi exporter` + `gwifi watch`)
+```bash
+gwifi exporter --host 127.0.0.1 --port 9876 --interval 30   # Prometheus /metrics exporter
+gwifi watch --webhook <url> --format discord --interval 60  # Alerts: NEW_DEVICE, WAN/AP offline, MESH_DEGRADED, FIRMWARE_CHANGED
+```
+Import the prebuilt Grafana dashboard from [`docs/grafana/gwifi-dashboard.json`](docs/grafana/gwifi-dashboard.json), or launch via Docker Compose profiles:
+```bash
+docker compose --profile observability up -d
+```
+
+### 3. Network Health Doctor & Automatic DNS Failover Watchdog
+```bash
+gwifi doctor                                 # 0-100 audit: WAN, Double NAT, DNS latency, mesh, UPnP/WPA3, port forwards, bands
+gwifi doctor --offline --json                # Skip local LAN/UDP probes for cloud-only or CI environments
+gwifi dns-watchdog --primary 192.168.86.53 --fallback 1.1.1.1 1.0.0.1 --fail-threshold 3 --recover-threshold 3
+```
+Or run the Pi-hole / AdGuard Home failover daemon via Docker Compose:
+```bash
+docker compose --profile failover up -d
+```
+
+### 4. APK Protocol Regression Harness (`gwifi schema-diff`)
+```bash
+gwifi schema-diff old_schemas.json new_schemas.json --contract schemas/rpc_contract.json --fail-on-breaking
+```
+Tracks breaking RPC/key/enum drift across Google Home Android releases against [`schemas/rpc_contract.json`](schemas/rpc_contract.json).
 
 ---
 

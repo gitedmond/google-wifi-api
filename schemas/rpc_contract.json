@@ -1,0 +1,95 @@
+{
+  "contract_version": 1,
+  "baseline_app_version": "4.42.29.2",
+  "host": "googlehomefoyer-pa.googleapis.com:443",
+  "services": {
+    "google.wirelessaccess.accesspoints.v2.NetworkSettingsService": [
+      "CreateExposedPort",
+      "CreatePortForwarding",
+      "CreateRoom",
+      "DeleteExposedPort",
+      "DeletePrioritizedStation",
+      "DeleteRoom",
+      "EnableLocalSpeedTest",
+      "GetPsks",
+      "CreateOperationForGetPsks",
+      "StartMeshSpeedTest",
+      "StartWanSpeedTest",
+      "StartWifiblasterSpeedTest",
+      "UpdateBridgeMode",
+      "UpdateDns",
+      "UpdateGuestNetworkPskVisibility",
+      "UpdateGuestWirelessConfig",
+      "UpdateIpv6Config",
+      "UpdateLanAddresses",
+      "UpdateMeshNetwork",
+      "UpdatePrimaryWirelessConfig",
+      "UpdatePrioritizedStation",
+      "UpdateSpectrumConfig",
+      "UpdateUpnpConfig",
+      "UpdateWpa3"
+    ],
+    "google.wirelessaccess.accesspoints.v2.StationsService": [
+      "CreateStationSet",
+      "DeleteStationSet",
+      "GetStationMacAddresses",
+      "UpdateStationBlocking",
+      "UpdateStationName",
+      "UpdateStationSet",
+      "UpdateStationStaticIp"
+    ],
+    "google.wirelessaccess.accesspoints.v2.UtilityService": [
+      "RebootGroup",
+      "RebootGroupWhenUpdateReady",
+      "UpdateDataCollection"
+    ],
+    "google.wirelessaccess.accesspoints.v2.FamilyHubService": [
+      "CreateBlockingSchedule",
+      "CreateContentFilteringPolicies",
+      "DeleteBlockingSchedule",
+      "UpdateBlockingSchedule",
+      "UpdateContentFilteringPolicies",
+      "UpdateStationBlocking"
+    ],
+    "google.wirelessaccess.accesspoints.v2.FrontendMetricsService": [
+      "GetHistoricalUsageMetrics",
+      "GetStationHistoricalUsageMetrics"
+    ],
+    "google.wirelessaccess.accesspoints.v2.FrontendSchedulingService": [
+      "ListCurrentPauses"
+    ],
+    "google.wirelessaccess.accesspoints.v2.InsightsService": [
+      "GetMeshSpeedTestResults"
+    ],
+    "google.wirelessaccess.accesspoints.v2.OperationsService": [
+      "GetOperationState"
+    ]
+  },
+  "required_terms": [
+    "googlehomefoyer-pa.googleapis.com",
+    "UpdateDns",
+    "CreatePortForwarding",
+    "CreateExposedPort",
+    "DeleteExposedPort",
+    "UpdateStationStaticIp",
+    "UpdateStationName",
+    "UpdateIpv6Config",
+    "UpdateUpnpConfig",
+    "UpdateLanAddresses",
+    "UpdateBridgeMode",
+    "UpdateMeshNetwork",
+    "UpdateWpa3",
+    "UpdateSpectrumConfig",
+    "UpdatePrimaryWirelessConfig",
+    "UpdateGuestWirelessConfig",
+    "EnableLocalSpeedTest",
+    "StartMeshSpeedTest",
+    "StartWanSpeedTest",
+    "UpdatePrioritizedStation",
+    "DeletePrioritizedStation"
+  ],
+  "local_endpoints": [
+    "/api/v1/status",
+    "/api/v1/wan-configuration"
+  ]
+}

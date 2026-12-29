@@ -10,6 +10,7 @@ pluggy==1.7.0
 pycryptodomex==3.24.2
 Pygments==2.21.1
 pytest==9.2.0
+PyYAML==6.0.5
 requests==2.34.2
 typing_extensions==4.16.0
 urllib3==2.8.1

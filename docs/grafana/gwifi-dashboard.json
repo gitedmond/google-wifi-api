@@ -1,0 +1,86 @@
+{
+  "title": "Google Wifi / Nest Wifi (gwifi)",
+  "uid": "gwifi-mesh-overview",
+  "schemaVersion": 39,
+  "version": 1,
+  "tags": ["gwifi", "google-wifi", "nest-wifi", "homelab"],
+  "timezone": "browser",
+  "refresh": "30s",
+  "time": { "from": "now-6h", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "title": "WAN Online",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 0, "y": 0 },
+      "targets": [{ "expr": "gwifi_wan_online", "refId": "A" }],
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "type": "value", "options": { "0": { "text": "OFFLINE", "color": "red" }, "1": { "text": "ONLINE", "color": "green" } } }
+          ]
+        }
+      }
+    },
+    {
+      "id": 2,
+      "title": "Connected Devices",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 6, "y": 0 },
+      "targets": [{ "expr": "gwifi_stations_total{state=\"connected\"}", "refId": "A" }]
+    },
+    {
+      "id": 3,
+      "title": "Mesh Points Online",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 12, "y": 0 },
+      "targets": [{ "expr": "sum(gwifi_ap_online)", "refId": "A" }]
+    },
+    {
+      "id": 4,
+      "title": "Exporter Health",
+      "type": "stat",
+      "gridPos": { "h": 4, "w": 6, "x": 18, "y": 0 },
+      "targets": [{ "expr": "gwifi_up", "refId": "A" }]
+    },
+    {
+      "id": 5,
+      "title": "Realtime Throughput (Mbps)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 4 },
+      "targets": [
+        { "expr": "gwifi_traffic_receive_bps / 1e6", "legendFormat": "Download Mbps", "refId": "A" },
+        { "expr": "gwifi_traffic_transmit_bps / 1e6", "legendFormat": "Upload Mbps", "refId": "B" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "Mbps" } }
+    },
+    {
+      "id": 6,
+      "title": "Mesh Backhaul Speed (Mbps)",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 4 },
+      "targets": [
+        { "expr": "gwifi_mesh_speed_bps / 1e6", "legendFormat": "{{ap_name}}", "refId": "A" }
+      ],
+      "fieldConfig": { "defaults": { "unit": "Mbps" } }
+    },
+    {
+      "id": 7,
+      "title": "Connected Clients by Band",
+      "type": "timeseries",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 12 },
+      "targets": [
+        { "expr": "gwifi_stations_by_band", "legendFormat": "{{band}}", "refId": "A" }
+      ]
+    },
+    {
+      "id": 8,
+      "title": "Access Points & Firmware",
+      "type": "table",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 12 },
+      "targets": [
+        { "expr": "gwifi_ap_online", "format": "table", "instant": true, "refId": "A" }
+      ]
+    }
+  ]
+}

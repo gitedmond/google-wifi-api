@@ -19,7 +19,7 @@ from .auth import (
     load_config,
     save_config,
 )
-from . import local, settings
+from . import dns_watchdog, doctor, exporter, iac, local, schema_diff, settings, watch
 from .client import GoogleWifiClient, redact_sensitive
 
 
@@ -115,6 +115,159 @@ def cmd_auth(args: argparse.Namespace) -> int:
     print(f"Saved credentials to {saved_path}")
     print(f"Discovered {len(groups)} group(s). Default group_id: {new_cfg['group_id']}")
     return 0
+
+
+def cmd_export(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=False)
+    gid = _resolve_group_id(args, cfg, client)
+    state = iac.export_state(client, gid, include_metadata=not args.no_metadata)
+    output = json.dumps(state, indent=2) if args.format == "json" else iac.dump_yaml(state)
+    if args.output:
+        Path(args.output).write_text(output, encoding="utf-8")
+        print(f"Exported declarative config to {args.output}")
+    else:
+        print(output, end="" if output.endswith("\n") else "\n")
+    return 0
+
+
+def cmd_plan(args: argparse.Namespace) -> int:
+    desired = iac.load_state_file(args.file)
+    client, cfg = _build_client(args, dry_run=False)
+    gid = _resolve_group_id(args, cfg, client)
+    current = iac.export_state(client, gid, include_metadata=False)
+    plan = iac.compute_plan(current, desired, prune=args.prune)
+    if args.json:
+        _print_json(plan)
+    else:
+        print(iac.format_plan(plan))
+    if args.exit_code and plan["has_changes"]:
+        return 2
+    return 0
+
+
+def cmd_apply(args: argparse.Namespace) -> int:
+    desired = iac.load_state_file(args.file)
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    if args.dry_run and not all(cfg.get(k) for k in ("email", "master_token", "android_id")):
+        current: dict[str, Any] = {"schema_version": iac.SCHEMA_VERSION}
+    else:
+        read_client = client if not client.dry_run else _build_client(args, dry_run=False)[0]
+        current = iac.export_state(read_client, gid, include_metadata=False)
+    plan = iac.compute_plan(current, desired, prune=args.prune)
+    if not plan["has_changes"]:
+        print("No changes. Router configuration matches desired state.")
+        return 0
+    if not args.json:
+        print(iac.format_plan(plan))
+    if not args.dry_run and not args.yes:
+        reply = input("\nApply these changes to your Google Wifi network? [y/N]: ").strip().lower()
+        if reply not in ("y", "yes"):
+            print("Cancelled.")
+            return 130
+    result = iac.apply_plan(client, gid, plan, dry_run=args.dry_run, wait=args.wait)
+    if args.json:
+        _print_json(result)
+    else:
+        print(f"\n{'Previewed' if result['dry_run'] else 'Applied'} {result['applied']} change(s).")
+    return 0
+
+
+def cmd_exporter(args: argparse.Namespace) -> int:
+    return exporter.serve_exporter(
+        host=args.host,
+        port=args.port,
+        interval=args.interval,
+        config_path=args.config,
+        group_id=args.group,
+        demo=args.demo,
+    )
+
+
+def cmd_watch(args: argparse.Namespace) -> int:
+    if args.demo:
+        client = None
+        gid = "demo-group-0001"
+    else:
+        client, cfg = _build_client(args, dry_run=False)
+        gid = _resolve_group_id(args, cfg, client)
+    return watch.run_watch(
+        client=client,
+        group_id=gid,
+        webhook_url=args.webhook or "",
+        webhook_format=args.format,
+        interval=args.interval,
+        mesh_min_mbps=args.mesh_min_mbps,
+        state_path=args.state_file,
+        once=args.once,
+        dry_run=args.dry_run,
+        demo=args.demo,
+    )
+
+
+def cmd_doctor(args: argparse.Namespace) -> int:
+    if args.demo:
+        report = doctor.run_doctor_live(None, "demo-group-0001", offline=True, demo=True)
+    else:
+        client, cfg = _build_client(args, dry_run=False)
+        gid = _resolve_group_id(args, cfg, client)
+        report = doctor.run_doctor_live(client, gid, offline=args.offline, demo=False)
+
+    if args.json:
+        _print_json(report)
+    else:
+        print(f"gwifi doctor — Health Score: {report['score']}/100 (Grade {report['grade']})")
+        c = report["counts"]
+        print(f"Checks: {c['pass']} pass, {c['info']} info, {c['warn']} warn, {c['crit']} crit\n")
+        for chk in report["checks"]:
+            tag = chk["severity"].upper().ljust(4)
+            print(f"[{tag}] {chk['title']}: {chk['summary']}")
+            if chk.get("recommendation"):
+                print(f"       -> {chk['recommendation']}")
+            fix = chk.get("fix_action")
+            if fix and fix.get("cli"):
+                print(f"       fix: {fix['cli']}")
+    if args.fix:
+        fixable = [chk for chk in report["checks"] if chk.get("fix_action") and chk["severity"] in ("warn", "crit")]
+        if not fixable:
+            print("\nNo automatic fixes needed.")
+            return 0
+        print("\nSuggested fix commands:")
+        for chk in fixable:
+            print(f"  - {chk['title']}: {chk['fix_action']['cli']}")
+    return 0
+
+
+def cmd_dns_watchdog(args: argparse.Namespace) -> int:
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    return dns_watchdog.run_dns_watchdog(
+        client=client,
+        group_id=gid,
+        primary_servers=args.primary,
+        fallback_servers=args.fallback,
+        probe_domain=args.probe_domain,
+        interval=args.interval,
+        fail_threshold=args.fail_threshold,
+        recover_threshold=args.recover_threshold,
+        state_path=args.state_file,
+        webhook_url=args.webhook or "",
+        webhook_format=args.webhook_format,
+        dry_run=args.dry_run,
+        once=args.once,
+    )
+
+
+def cmd_schema_diff(args: argparse.Namespace) -> int:
+    rendered, code = schema_diff.run_schema_diff(
+        args.old,
+        args.new,
+        contract_path=args.contract,
+        fmt=args.format,
+        fail_on_breaking=args.fail_on_breaking,
+    )
+    print(rendered, end="" if rendered.endswith("\n") else "\n")
+    return code
 
 
 def cmd_groups(args: argparse.Namespace) -> int:
@@ -1310,6 +1463,77 @@ def build_parser() -> argparse.ArgumentParser:
         help="MCP transport protocol (default: stdio)",
     )
     p_mcp.set_defaults(func=cmd_mcp)
+
+    # --- v1.0.0: IaC, Observability, Doctor, DNS Watchdog, Schema Diff ---
+
+    p_exp = sub.add_parser("export", help="Export declarative secret-free router config to YAML/JSON")
+    p_exp.add_argument("-o", "--output", type=Path, default=None, help="Output file path (prints to stdout if omitted)")
+    p_exp.add_argument("--format", choices=["yaml", "json"], default="yaml", help="Output format (default: yaml)")
+    p_exp.add_argument("--no-metadata", action="store_true", help="Omit export timestamp and version metadata")
+    p_exp.set_defaults(func=cmd_export)
+
+    p_plan = sub.add_parser("plan", help="Diff desired network.yaml against live Google Wifi state")
+    p_plan.add_argument("-f", "--file", type=Path, required=True, help="Path to desired YAML/JSON config file")
+    p_plan.add_argument("--prune", action="store_true", help="Show deletions for unmanaged list items")
+    p_plan.add_argument("--exit-code", action="store_true", help="Return exit code 2 when drift is detected")
+    p_plan.add_argument("--json", action="store_true", help="Output raw plan JSON")
+    p_plan.set_defaults(func=cmd_plan)
+
+    p_apply = sub.add_parser("apply", help="Apply a declarative network.yaml config in dependency order")
+    p_apply.add_argument("-f", "--file", type=Path, required=True, help="Path to desired YAML/JSON config file")
+    p_apply.add_argument("--prune", action="store_true", help="Delete unmanaged list items")
+    p_apply.add_argument("--dry-run", action="store_true", help="Preview payloads without modifying the router")
+    p_apply.add_argument("--wait", action="store_true", help="Wait for async operations to complete")
+    p_apply.add_argument("--yes", "-y", action="store_true", help="Skip confirmation prompt")
+    p_apply.add_argument("--json", action="store_true", help="Output JSON result")
+    p_apply.set_defaults(func=cmd_apply)
+
+    p_prom = sub.add_parser("exporter", help="Run Prometheus /metrics HTTP exporter")
+    p_prom.add_argument("--host", default="127.0.0.1", help="Bind host (default: 127.0.0.1)")
+    p_prom.add_argument("--port", type=int, default=9876, help="Bind port (default: 9876)")
+    p_prom.add_argument("--interval", type=float, default=30.0, help="Background poll interval seconds (min: 10)")
+    p_prom.add_argument("--demo", action="store_true", help="Serve synthetic demo metrics")
+    p_prom.set_defaults(func=cmd_exporter)
+
+    p_watch = sub.add_parser("watch", help="Watch Google Wifi events and send webhook alerts")
+    p_watch.add_argument("--webhook", default="", help="Webhook URL (Discord/Slack/ntfy/generic)")
+    p_watch.add_argument("--format", choices=["generic", "discord", "slack", "ntfy"], default="generic", help="Webhook format")
+    p_watch.add_argument("--interval", type=float, default=60.0, help="Poll interval seconds (min: 15)")
+    p_watch.add_argument("--mesh-min-mbps", type=float, default=80.0, help="Alert threshold for leaf mesh speed")
+    p_watch.add_argument("--state-file", type=Path, default=watch.DEFAULT_WATCH_STATE_PATH, help="Baseline state JSON path")
+    p_watch.add_argument("--once", action="store_true", help="Poll once and exit")
+    p_watch.add_argument("--dry-run", action="store_true", help="Do not persist state or POST webhooks")
+    p_watch.add_argument("--demo", action="store_true", help="Use synthetic demo data")
+    p_watch.set_defaults(func=cmd_watch)
+
+    p_doc = sub.add_parser("doctor", help="Run deterministic Google Wifi health and security audit")
+    p_doc.add_argument("--offline", action="store_true", help="Skip local router and UDP DNS latency probes")
+    p_doc.add_argument("--fix", action="store_true", help="List recommended fix commands for warnings/errors")
+    p_doc.add_argument("--json", action="store_true", help="Output structured JSON report")
+    p_doc.add_argument("--demo", action="store_true", help="Run audit on synthetic demo data")
+    p_doc.set_defaults(func=cmd_doctor)
+
+    p_dw = sub.add_parser("dns-watchdog", help="Monitor local DNS (Pi-hole/AdGuard) with automatic failover")
+    p_dw.add_argument("--primary", nargs="+", required=True, help="Primary DNS IPv4 server(s) to probe")
+    p_dw.add_argument("--fallback", nargs="+", default=["1.1.1.1", "1.0.0.1"], help="Fallback DNS IPv4 server(s)")
+    p_dw.add_argument("--probe-domain", default="google.com", help="Domain to query over UDP/53")
+    p_dw.add_argument("--interval", type=float, default=30.0, help="Probe interval seconds (min: 5)")
+    p_dw.add_argument("--fail-threshold", type=int, default=3, help="Consecutive failures before failover")
+    p_dw.add_argument("--recover-threshold", type=int, default=3, help="Consecutive successes before recovery")
+    p_dw.add_argument("--state-file", type=Path, default=dns_watchdog.DEFAULT_DNS_WATCHDOG_STATE_PATH, help="State file path")
+    p_dw.add_argument("--webhook", default="", help="Optional webhook URL on failover/recovery")
+    p_dw.add_argument("--webhook-format", choices=["generic", "discord", "slack", "ntfy"], default="generic")
+    p_dw.add_argument("--once", action="store_true", help="Run a single probe iteration and exit")
+    p_dw.add_argument("--dry-run", action="store_true", help="Never modify router DNS or persist state")
+    p_dw.set_defaults(func=cmd_dns_watchdog)
+
+    p_sd = sub.add_parser("schema-diff", help="Diff two APK schema snapshots and verify RPC contract")
+    p_sd.add_argument("old", type=Path, help="Baseline schema extraction JSON")
+    p_sd.add_argument("new", type=Path, help="New schema extraction JSON")
+    p_sd.add_argument("--contract", type=Path, default=schema_diff.DEFAULT_CONTRACT_PATH, help="RPC contract JSON path")
+    p_sd.add_argument("--format", choices=["md", "json"], default="md", help="Output format (default: md)")
+    p_sd.add_argument("--fail-on-breaking", action="store_true", help="Exit 2 when breaking changes are detected")
+    p_sd.set_defaults(func=cmd_schema_diff)
 
     return parser
 

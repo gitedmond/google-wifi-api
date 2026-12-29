@@ -74,6 +74,16 @@ gwifi ui                                    # Material Design 3 Web Dashboard (h
 gwifi ui --demo                             # Try safely with synthetic demo data
 gwifi desktop                               # Standalone native desktop window
 gwifi-mcp --transport stdio                 # MCP server (every write tool defaults to dry_run=True)
+
+# v1.0.0: IaC backup/drift, observability, doctor & DNS failover
+gwifi export -o network.yaml                # Secret-free declarative backup
+gwifi plan -f network.yaml --exit-code      # Terraform-style drift detection
+gwifi apply -f network.yaml --dry-run       # Safe preview before applying
+gwifi doctor                                # Deterministic health & security audit (0-100)
+gwifi dns-watchdog --primary 192.168.86.53 --fallback 1.1.1.1 1.0.0.1
+gwifi exporter --port 9876                  # Prometheus /metrics exporter
+gwifi watch --webhook <url> --format ntfy   # Webhook alerts for new devices & outages
+gwifi schema-diff old.json new.json         # APK contract regression checker
 ```
 
 ### 3. Python Library

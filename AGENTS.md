@@ -118,6 +118,14 @@ Follow this sequence whenever modifying a live network:
 | Update mesh network | `gwifi mesh-update [--wait] [--dry-run]` | gRPC `NetworkSettingsService/UpdateMeshNetwork` | Write |
 | Read local router status | `gwifi local-status [--ip <ip>] [--https] [--token <lat>] [--no-redact]` | Local `GET /api/v1/status` (`:80` or `:8443`) | Read-only over LAN; redacted by default |
 | Set WAN mode (DHCP/PPPoE/Static) | `gwifi wan dhcp\|pppoe\|static [--ip <ip>] [--token <lat>] [--dry-run]` | Local `POST https://<ip>:8443/api/v1/wan-configuration` | High risk — changes upstream WAN; PPPoE password & token redacted in `--dry-run` |
+| Export declarative config | `gwifi export [-o network.yaml] [--format yaml\|json]` | REST read-only | Read-only; secrets never exported |
+| Plan declarative drift | `gwifi plan -f network.yaml [--prune] [--exit-code] [--json]` | REST read-only | Read-only; exits `2` on drift with `--exit-code` |
+| Apply declarative config | `gwifi apply -f network.yaml [--prune] [--dry-run] [--wait] [--yes]` | Ordered gRPC writes | Always `--dry-run` first; deletions require `--prune` |
+| Network health audit | `gwifi doctor [--offline] [--fix] [--json]` | REST/gRPC + optional LAN/UDP probes | Read-only; returns 0–100 score + fix descriptors |
+| DNS failover watchdog | `gwifi dns-watchdog --primary <ip> --fallback <ip...> [--dry-run] [--once]` | UDP/53 probe + gRPC `UpdateDns` | Hysteresis failover for Pi-hole/AdGuard Home |
+| Prometheus exporter | `gwifi exporter [--host 127.0.0.1] [--port 9876] [--interval 30]` | Background poll -> `/metrics` | Read-only metrics server |
+| Event webhook watchdog | `gwifi watch [--webhook <url>] [--format generic\|discord\|slack\|ntfy] [--dry-run] [--once]` | REST/gRPC diff + webhook POST | Baseline initialized cleanly on first run |
+| APK schema diff | `gwifi schema-diff <old.json> <new.json> [--contract <path>] [--fail-on-breaking]` | Offline JSON diff | Exits `2` on breaking contract drift |
 | Set AP LED brightness | `gwifi lighting <ap_id> --intensity 0..100 [--auto] [--dry-run]` | REST `PUT /v2/accesspoints/{id}/lighting` | Non-disruptive write |
 | Reboot mesh or single AP | `gwifi reboot [--ap <id>] [--dry-run]` | REST + gRPC fallback `UtilityService/RebootGroup` | Drops Wi-Fi & LAN for ~90-120s |
 
