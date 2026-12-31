@@ -28,3 +28,6 @@ jobs:
       - uses: hacs/action@main
         with:
           category: integration
+          # MITNC-1.0 is a custom non-SPDX license (GitHub reports NOASSERTION).
+          # Remove `ignore: license` if switching to an SPDX license (e.g. MIT) for hacs/default submission.
+          ignore: license
