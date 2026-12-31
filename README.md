@@ -4,7 +4,7 @@
 [![PyPI](https://img.shields.io/pypi/v/gwifi)](https://pypi.org/project/gwifi/)
 [![CI](https://github.com/gitedmond/google-wifi-api/actions/workflows/ci.yml/badge.svg)](https://github.com/gitedmond/google-wifi-api/actions/workflows/ci.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/gitedmond/google-wifi-api)](https://github.com/gitedmond/google-wifi-api/releases/latest)
-[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue)](LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 Manage **Google Wifi** and **Nest Wifi** routers from your computer — configure **port forwarding, custom DNS, DHCP static IPs, guest Wi-Fi, WPA3, IPv6, UPnP, QoS preferences, and network backups** from **Windows, macOS, Linux, Docker, Home Assistant, or AI agents**, without the Google Home mobile app.
 
@@ -475,4 +475,4 @@ Tracks breaking RPC/key/enum drift across Google Home Android releases against [
 
 ## License
 
-Licensed under the **MIT + NO CLAUDE License (MITNC-1.0)** — see [LICENSE](LICENSE) for full terms.
+Licensed under the **MIT License** — see [LICENSE](LICENSE) for full terms.

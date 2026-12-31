@@ -3,7 +3,7 @@
 [![PyPI](https://img.shields.io/pypi/v/gwifi)](https://pypi.org/project/gwifi/)
 [![CI](https://github.com/gitedmond/google-wifi-api/actions/workflows/ci.yml/badge.svg)](https://github.com/gitedmond/google-wifi-api/actions/workflows/ci.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/gitedmond/google-wifi-api)](https://github.com/gitedmond/google-wifi-api/releases/latest)
-[![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue)](https://github.com/gitedmond/google-wifi-api/blob/main/LICENSE)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue)](https://github.com/gitedmond/google-wifi-api/blob/main/LICENSE)
 
 Manage **Google Wifi** and **Nest Wifi** routers from **Windows, macOS, Linux, Docker, or Home Assistant** — configure port forwarding, custom DNS, DHCP static IPs, guest Wi-Fi, WPA3, IPv6, UPnP, and router preferences without the Google Home mobile app.
 
@@ -125,4 +125,4 @@ preview = settings.set_dns(dry, cfg["group_id"], mode="custom", ipv4_servers=["1
 
 ## License
 
-Licensed under the **MIT + NO CLAUDE License (MITNC-1.0)** — see [LICENSE](https://github.com/gitedmond/google-wifi-api/blob/main/LICENSE).
+Licensed under the **MIT License** — see [LICENSE](https://github.com/gitedmond/google-wifi-api/blob/main/LICENSE).
