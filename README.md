@@ -89,6 +89,7 @@ flowchart LR
 | Add IPv6 exposed port | `gwifi port-forward add-ipv6 --station <id> --port <p> --proto ...` | gRPC `NetworkSettingsService/CreateExposedPort` | Yes (`--wait`) |
 | Delete port forward | `gwifi port-forward delete --station <id> --wan-port <p> --proto ...` | gRPC `NetworkSettingsService/DeleteExposedPort` | Yes (`--wait`) |
 | Static DHCP reservation | `gwifi static-ip --station <id> (--ip <ip> \| --remove)` | gRPC `StationsService/UpdateStationStaticIp` | Yes (`--wait`) |
+| Protected DHCP reservation | `gwifi reserve-ip --station <id> [--ip <ip>] [--apply]` | REST reads + gRPC `StationsService/UpdateStationStaticIp` | Default (writes only with `--apply`) |
 | Enable / disable IPv6 | `gwifi ipv6 --on\|--off` | gRPC `NetworkSettingsService/UpdateIpv6Config` | Yes (`--wait`) |
 | Enable / disable UPnP | `gwifi upnp --on\|--off` | gRPC `NetworkSettingsService/UpdateUpnpConfig` | Yes (`--wait`) |
 | LAN IP / netmask / DHCP pool | `gwifi lan --ip ... --netmask ... --dhcp-start ... --dhcp-end ...` | gRPC `NetworkSettingsService/UpdateLanAddresses` | Yes (`--wait`) |
@@ -257,6 +258,51 @@ gwifi notifications --new-device on --dry-run
 
 # Generic Home Graph / Matter trait command (homegraph OAuth scope)
 gwifi mesh-command --structure <structure_id> --target-path <target_path> --command-type <type_url> [--payload-base64 <b64>]
+```
+
+### Protected DHCP Reservation (`gwifi reserve-ip`)
+
+`gwifi static-ip` sends exactly what you ask for. `gwifi reserve-ip` uses the same write with three protections: it previews by default, it refuses to replace an existing reservation, and it reports success only after the operation has finished and a new read shows the reservation. Only `--apply`, typed in full, allows the write: this command rejects shortened options.
+
+```bash
+gwifi devices --json                                               # find the exact station ID
+gwifi reserve-ip --station <station_id>                            # preview: keep its current address
+gwifi reserve-ip --station <station_id> --ip 192.168.86.51         # preview: another address
+gwifi reserve-ip --station <station_id> --ip 192.168.86.51 --apply # write, then read back
+```
+
+```json
+{
+  "status": "confirmed",
+  "group_id": "<group_id>",
+  "station_id": "<station_id>",
+  "ip_address": "192.168.86.51",
+  "write": "completed",
+  "readback": "match",
+  "error": null,
+  "message": "The write completed and a new read shows the reservation."
+}
+```
+
+| `status` | Meaning | Exit code |
+|---|---|---|
+| `planned` | All checks passed; nothing was sent | `0` |
+| `unchanged` | The same reservation already exists; nothing was sent | `0` |
+| `confirmed` | The write completed, and a new read shows it next to every earlier reservation | `0` |
+| `unconfirmed` | The write was requested, but its outcome is not proven (lost reply, unfinished operation, missing or different read-back) | `3` |
+| *(error on stderr)* | A check failed; nothing was sent | `1` |
+
+- **What is refused:** an ID that does not match exactly one network and one station; an address that is outside the LAN, reserved or in use elsewhere, or that belongs to the router; a station that is reserved at another address; and existing reservations that are missing from the reply, malformed, or contradictory. A missing list is not treated as an empty one.
+- **Several networks:** use `gwifi --group <group_id> reserve-ip ...`. The default saved by `gwifi auth` is only the first network it found, so this command does not rely on it.
+- **After `unconfirmed`:** the command does not retry the write. Run it again without `--apply`; `unchanged` means that the reservation is there.
+- **Undo:** after `confirmed`, `gwifi --group <group_id> static-ip --station <station_id> --remove --wait` removes the reservation of that station only. If the very first run says `unchanged`, the reservation was already there, so removing it would delete a rule that this command did not create.
+- **Limits:** `confirmed` describes the settings that Google's service returns; the device may keep its old address until it renews its DHCP lease. The checks and the write are separate requests, so avoid editing reservations elsewhere at the same time.
+
+```python
+from gwifi import reservation
+
+plan = reservation.reserve_ip(client, "<group_id>", "<station_id>", "192.168.86.51")
+result = reservation.reserve_ip(client, "<group_id>", "<station_id>", "192.168.86.51", apply=True)
 ```
 
 ### Python Library Usage
