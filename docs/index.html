@@ -1,0 +1,773 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>gwifi — Manage Google Wifi &amp; Nest Wifi from Windows, Mac, or Linux</title>
+  <meta name="description" content="Free open-source desktop app, web UI, CLI, and Home Assistant (HACS) integration to manage Google Wifi &amp; Nest Wifi from your PC: port forwarding, custom DNS, DHCP static IPs, guest Wi-Fi, WPA3, IPv6, and backups." />
+  <meta name="keywords" content="Google Wifi desktop app, Nest Wifi web UI, Google Wifi port forwarding PC, Google Wifi custom DNS, Google Wifi static IP, Google Wifi Home Assistant HACS, Google Wifi CLI, router admin" />
+  <link rel="canonical" href="https://gitedmond.github.io/google-wifi-api/" />
+  <link rel="icon" type="image/svg+xml" href="assets/icon.svg" />
+  <link rel="icon" type="image/png" href="assets/icon.png" />
+
+  <!-- Open Graph / Social -->
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://gitedmond.github.io/google-wifi-api/" />
+  <meta property="og:title" content="gwifi — Manage Google Wifi &amp; Nest Wifi from Your Computer" />
+  <meta property="og:description" content="Port forwarding, custom DNS, static IPs, guest Wi-Fi, network backups, desktop app, Material Design 3 web UI, CLI, and Home Assistant integration — no mobile app required." />
+  <meta property="og:image" content="https://gitedmond.github.io/google-wifi-api/screenshots/ui-light.png" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="gwifi — Manage Google Wifi &amp; Nest Wifi from Your PC" />
+  <meta name="twitter:description" content="Native Windows/macOS/Linux desktop app, local web UI, Python CLI, and Home Assistant integration for Google Wifi &amp; Nest Wifi." />
+  <meta name="twitter:image" content="https://gitedmond.github.io/google-wifi-api/screenshots/ui-light.png" />
+
+  <!-- Structured Data for Google Search -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "gwifi",
+    "applicationCategory": "NetworkingApplication",
+    "operatingSystem": "Windows, macOS, Linux",
+    "softwareVersion": "1.1.0",
+    "url": "https://gitedmond.github.io/google-wifi-api/",
+    "downloadUrl": "https://github.com/gitedmond/google-wifi-api/releases/latest",
+    "codeRepository": "https://github.com/gitedmond/google-wifi-api",
+    "description": "Free open-source desktop app, web UI, Python CLI, Home Assistant (HACS) integration, and MCP server to manage Google Wifi and Nest Wifi routers without the Google Home mobile app.",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    },
+    "author": {
+      "@type": "Person",
+      "name": "Edmond Abraham"
+    }
+  }
+  </script>
+
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg: #ffffff;
+      --surface: #f8f9fa;
+      --surface-2: #f1f3f4;
+      --surface-hover: #e8f0fe;
+      --border: #dadce0;
+      --text: #202124;
+      --text-secondary: #5f6368;
+      --primary: #1a73e8;
+      --primary-hover: #1557b0;
+      --primary-tonal: #e8f0fe;
+      --primary-tonal-text: #174ea6;
+      --success-bg: #e6f4ea;
+      --success-text: #137333;
+      --warn-bg: #fef7e0;
+      --warn-text: #b06000;
+      --code-bg: #f1f3f4;
+      --shadow-sm: 0 1px 2px rgba(60, 64, 67, 0.12), 0 1px 3px 1px rgba(60, 64, 67, 0.08);
+      --shadow-lg: 0 8px 28px rgba(60, 64, 67, 0.14), 0 2px 6px rgba(60, 64, 67, 0.08);
+      --nav-bg: rgba(255, 255, 255, 0.88);
+      --radius-lg: 20px;
+      --radius-md: 12px;
+      --radius-pill: 999px;
+    }
+
+    [data-theme="dark"] {
+      --bg: #131314;
+      --surface: #1e1f20;
+      --surface-2: #282a2c;
+      --surface-hover: #2d3748;
+      --border: #3c4043;
+      --text: #e3e3e3;
+      --text-secondary: #9aa0a6;
+      --primary: #8ab4f8;
+      --primary-hover: #aecbfa;
+      --primary-tonal: #1e3a5f;
+      --primary-tonal-text: #d2e3fc;
+      --success-bg: #143622;
+      --success-text: #81c995;
+      --warn-bg: #3b2e10;
+      --warn-text: #fdd663;
+      --code-bg: #1e1f20;
+      --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.45);
+      --shadow-lg: 0 14px 36px rgba(0, 0, 0, 0.55);
+      --nav-bg: rgba(19, 19, 20, 0.88);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { scroll-behavior: smooth; }
+    body {
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.6;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    a { color: var(--primary); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 0 24px;
+    }
+
+    /* Top App Bar */
+    header {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      background: var(--nav-bg);
+      backdrop-filter: blur(12px);
+      border-bottom: 1px solid var(--border);
+    }
+
+    .nav {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      height: 64px;
+      gap: 16px;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 1.125rem;
+      letter-spacing: -0.02em;
+    }
+    .brand:hover { text-decoration: none; }
+    .brand img { width: 28px; height: 28px; border-radius: 7px; }
+    .version-chip {
+      font-size: 0.72rem;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: var(--radius-pill);
+      background: var(--primary-tonal);
+      color: var(--primary-tonal-text);
+    }
+
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      font-size: 0.9rem;
+      font-weight: 500;
+    }
+    .nav-links a { color: var(--text-secondary); }
+    .nav-links a:hover { color: var(--text); text-decoration: none; }
+
+    .nav-actions { display: flex; align-items: center; gap: 10px; }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 20px;
+      border-radius: var(--radius-pill);
+      font-size: 0.92rem;
+      font-weight: 600;
+      border: 1px solid transparent;
+      cursor: pointer;
+      transition: background 0.15s ease, transform 0.1s ease, border-color 0.15s ease;
+    }
+    .btn:hover { text-decoration: none; }
+    .btn-primary {
+      background: var(--primary);
+      color: #ffffff;
+    }
+    [data-theme="dark"] .btn-primary { color: #062e6f; }
+    .btn-primary:hover { background: var(--primary-hover); }
+
+    .btn-tonal {
+      background: var(--primary-tonal);
+      color: var(--primary-tonal-text);
+    }
+    .btn-tonal:hover { filter: brightness(0.96); }
+
+    .btn-outline {
+      background: transparent;
+      border-color: var(--border);
+      color: var(--text);
+    }
+    .btn-outline:hover { background: var(--surface); }
+
+    .theme-btn {
+      width: 38px;
+      height: 38px;
+      padding: 0;
+      border-radius: 50%;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      color: var(--text);
+      font-size: 1rem;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .theme-btn:hover { background: var(--surface-2); }
+
+    /* Hero */
+    .hero {
+      padding: 64px 0 48px;
+      text-align: center;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 14px;
+      border-radius: var(--radius-pill);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--text-secondary);
+      margin-bottom: 20px;
+    }
+    .hero h1 {
+      font-size: clamp(2.1rem, 4.5vw, 3.35rem);
+      line-height: 1.12;
+      letter-spacing: -0.035em;
+      max-width: 820px;
+      margin: 0 auto 18px;
+      font-weight: 700;
+    }
+    .hero p.lead {
+      font-size: clamp(1.02rem, 1.8vw, 1.2rem);
+      color: var(--text-secondary);
+      max-width: 680px;
+      margin: 0 auto 28px;
+    }
+    .hero-cta {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 12px;
+      margin-bottom: 20px;
+    }
+
+    .install-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 14px 8px 18px;
+      border-radius: var(--radius-pill);
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.88rem;
+      color: var(--text);
+      margin-bottom: 36px;
+    }
+    .copy-btn {
+      border: none;
+      background: var(--primary-tonal);
+      color: var(--primary-tonal-text);
+      font-family: inherit;
+      font-size: 0.78rem;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: var(--radius-pill);
+      cursor: pointer;
+    }
+
+    .screenshot-frame {
+      max-width: 980px;
+      margin: 0 auto;
+      border-radius: var(--radius-lg);
+      overflow: hidden;
+      border: 1px solid var(--border);
+      box-shadow: var(--shadow-lg);
+      background: var(--surface);
+    }
+    .screenshot-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 16px;
+      background: var(--surface);
+      border-bottom: 1px solid var(--border);
+      font-size: 0.8rem;
+      color: var(--text-secondary);
+    }
+    .dots { display: flex; gap: 6px; }
+    .dot { width: 10px; height: 10px; border-radius: 50%; background: var(--border); }
+    .screenshot-frame img {
+      display: block;
+      width: 100%;
+      height: auto;
+    }
+    .mode-switch {
+      display: inline-flex;
+      gap: 4px;
+      background: var(--surface-2);
+      padding: 3px;
+      border-radius: var(--radius-pill);
+    }
+    .mode-switch button {
+      border: none;
+      background: transparent;
+      color: var(--text-secondary);
+      padding: 3px 10px;
+      border-radius: var(--radius-pill);
+      font-size: 0.76rem;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .mode-switch button.active {
+      background: var(--bg);
+      color: var(--text);
+      box-shadow: var(--shadow-sm);
+    }
+
+    /* Sections */
+    section { padding: 56px 0; }
+    section.alt { background: var(--surface); border-top: 1px solid var(--border); border-bottom: 1px solid var(--border); }
+    .section-head {
+      max-width: 700px;
+      margin-bottom: 32px;
+    }
+    .section-head h2 {
+      font-size: clamp(1.5rem, 2.8vw, 2.05rem);
+      letter-spacing: -0.025em;
+      margin-bottom: 8px;
+    }
+    .section-head p { color: var(--text-secondary); }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+      gap: 18px;
+    }
+    .card {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 22px;
+      box-shadow: var(--shadow-sm);
+    }
+    section:not(.alt) .card { background: var(--surface); }
+    .card h3 {
+      font-size: 1.04rem;
+      margin-bottom: 8px;
+      letter-spacing: -0.01em;
+    }
+    .card p { font-size: 0.92rem; color: var(--text-secondary); }
+    .card .tag {
+      display: inline-block;
+      font-size: 0.74rem;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: var(--radius-pill);
+      background: var(--primary-tonal);
+      color: var(--primary-tonal-text);
+      margin-bottom: 10px;
+    }
+
+    /* Code block */
+    pre {
+      background: var(--code-bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      padding: 18px 20px;
+      overflow-x: auto;
+      font-family: "JetBrains Mono", monospace;
+      font-size: 0.85rem;
+      line-height: 1.65;
+      color: var(--text);
+    }
+    .comment { color: var(--text-secondary); }
+
+    /* Table */
+    .table-wrap {
+      overflow-x: auto;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-md);
+      background: var(--bg);
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.9rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 12px 16px;
+      border-bottom: 1px solid var(--border);
+    }
+    tr:last-child td { border-bottom: none; }
+    th {
+      font-size: 0.8rem;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-secondary);
+      background: var(--surface);
+    }
+    .badge-ok {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: var(--radius-pill);
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: var(--success-bg);
+      color: var(--success-text);
+      white-space: nowrap;
+    }
+    .badge-dry {
+      display: inline-block;
+      padding: 3px 10px;
+      border-radius: var(--radius-pill);
+      font-size: 0.78rem;
+      font-weight: 600;
+      background: var(--warn-bg);
+      color: var(--warn-text);
+      white-space: nowrap;
+    }
+
+    /* Footer */
+    footer {
+      padding: 40px 0 48px;
+      border-top: 1px solid var(--border);
+      color: var(--text-secondary);
+      font-size: 0.86rem;
+    }
+    .footer-inner {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 16px;
+      align-items: center;
+    }
+    .footer-links { display: flex; flex-wrap: wrap; gap: 18px; }
+
+    @media (max-width: 760px) {
+      .nav-links { display: none; }
+      .hero { padding-top: 40px; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="container nav">
+      <a class="brand" href="#">
+        <img src="assets/icon.svg" alt="gwifi logo" />
+        <span>gwifi</span>
+        <span class="version-chip">v1.1.0</span>
+      </a>
+      <nav class="nav-links" aria-label="Primary">
+        <a href="#features">Features</a>
+        <a href="#downloads">Downloads</a>
+        <a href="#cli">CLI</a>
+        <a href="#hardware">Hardware Status</a>
+        <a href="#ecosystem">Deep Dive</a>
+      </nav>
+      <div class="nav-actions">
+        <button class="theme-btn" id="themeToggle" title="Toggle light/dark theme" aria-label="Toggle theme">◐</button>
+        <a class="btn btn-outline" href="https://github.com/gitedmond/google-wifi-api" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <section class="hero">
+      <div class="container">
+        <div class="eyebrow">Open-source desktop app, web UI, CLI &amp; Home Assistant integration</div>
+        <h1>Manage Google Wifi &amp; Nest Wifi from your computer.</h1>
+        <p class="lead">
+          Configure port forwarding, custom DNS, DHCP static IPs, guest Wi-Fi, WPA3, IPv6, UPnP, and router backups on
+          <strong>Windows, macOS, Linux, Docker, or Home Assistant</strong> — without the Google Home mobile app.
+        </p>
+
+        <div class="hero-cta">
+          <a class="btn btn-primary" href="https://github.com/gitedmond/google-wifi-api/releases/latest" target="_blank" rel="noopener">
+            Download Desktop App (v1.1.0)
+          </a>
+          <a class="btn btn-tonal" href="#downloads">All Install Options</a>
+          <a class="btn btn-outline" href="https://github.com/gitedmond/google-wifi-api" target="_blank" rel="noopener">
+            Star on GitHub
+          </a>
+        </div>
+
+        <div class="install-pill">
+          <code id="pipCmd">pip install gwifi</code>
+          <button class="copy-btn" id="copyPip">Copy</button>
+        </div>
+
+        <div class="screenshot-frame">
+          <div class="screenshot-bar">
+            <div class="dots"><span class="dot"></span><span class="dot"></span><span class="dot"></span></div>
+            <span>gwifi — Material Design 3 Router Dashboard</span>
+            <div class="mode-switch" role="group" aria-label="Screenshot theme">
+              <button type="button" id="shotLight" class="active">Light</button>
+              <button type="button" id="shotDark">Dark</button>
+            </div>
+          </div>
+          <img id="heroScreenshot" src="screenshots/ui-light.png" alt="gwifi Material Design 3 web and desktop dashboard for Google Wifi and Nest Wifi" />
+        </div>
+      </div>
+    </section>
+
+    <section id="features" class="alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>Everything the Google Home mobile app locks behind a phone screen</h2>
+          <p>Built on reverse-engineered Proto3 gRPC and REST v2 endpoints with safe <code>--dry-run</code> previews before every write.</p>
+        </div>
+        <div class="grid-3">
+          <div class="card">
+            <span class="tag">Advanced Networking</span>
+            <h3>Port Forwarding &amp; Static IPs</h3>
+            <p>Add or delete IPv4 port forwards and IPv6 exposed ports, reserve DHCP static IPs, and adjust LAN subnet pools from a real keyboard.</p>
+          </div>
+          <div class="card">
+            <span class="tag">DNS &amp; Reliability</span>
+            <h3>Custom DNS &amp; Pi-hole Failover</h3>
+            <p>Switch between Auto, ISP, and Custom DNS (Cloudflare, Quad9, Pi-hole, AdGuard) — plus a built-in DNS failover watchdog if your Pi-hole goes down.</p>
+          </div>
+          <div class="card">
+            <span class="tag">Desktop &amp; Web UI</span>
+            <h3>Native App + Local Dashboard</h3>
+            <p>Installable Windows (<code>.exe</code>), macOS (<code>.dmg</code>), and Linux (<code>.AppImage</code> / <code>.deb</code>) apps with one-click Google sign-in, or self-host via Docker.</p>
+          </div>
+          <div class="card">
+            <span class="tag">Smart Home</span>
+            <h3>Home Assistant (HACS) &amp; Grafana</h3>
+            <p>Sensors, switches (IPv6, UPnP, WPA3, Guest Wi-Fi), device trackers, speed test buttons, Prometheus <code>/metrics</code> exporter, and webhook alerts.</p>
+          </div>
+          <div class="card">
+            <span class="tag">Infrastructure as Code</span>
+            <h3>Backup, Drift Check &amp; Health Audit</h3>
+            <p>Export secret-free router config to YAML (<code>gwifi export</code>), check drift (<code>gwifi plan</code>), and run a 7-check security &amp; network audit (<code>gwifi doctor</code>).</p>
+          </div>
+          <div class="card">
+            <span class="tag">Safe Automation</span>
+            <h3>CLI, Python SDK &amp; MCP Server</h3>
+            <p>Scriptable CLI, clean Python API, and a built-in MCP server (<code>gwifi-mcp</code>) where every write tool defaults to <code>dry_run=True</code>.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="downloads">
+      <div class="container">
+        <div class="section-head">
+          <h2>Five ways to run gwifi</h2>
+          <p>Choose a standalone installer with zero Python setup, or install via PyPI, Docker, or Home Assistant HACS.</p>
+        </div>
+        <div class="grid-3">
+          <div class="card">
+            <h3>Windows / macOS / Linux Desktop</h3>
+            <p>Pre-built Electron installers with bundled headless backend and guided sign-in.</p>
+            <p style="margin-top: 12px;"><a href="https://github.com/gitedmond/google-wifi-api/releases/latest" target="_blank" rel="noopener">Download latest release →</a></p>
+          </div>
+          <div class="card">
+            <h3>Python CLI &amp; Local Web UI</h3>
+            <p>Install from PyPI (<code>pip install "gwifi[web]"</code>) and run <code>gwifi ui</code> or try synthetic demo mode with <code>gwifi ui --demo</code>.</p>
+            <p style="margin-top: 12px;"><a href="https://pypi.org/project/gwifi/" target="_blank" rel="noopener">View on PyPI →</a></p>
+          </div>
+          <div class="card">
+            <h3>Docker &amp; Home Assistant (HACS)</h3>
+            <p>Includes <code>Dockerfile</code>, <code>docker-compose.yml</code> (with Prometheus/failover profiles), and <code>custom_components/gwifi/</code>.</p>
+            <p style="margin-top: 12px;"><a href="https://github.com/gitedmond/google-wifi-api#home-assistant-integration-hacs" target="_blank" rel="noopener">HACS setup guide →</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="cli" class="alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>Quick CLI preview</h2>
+          <p>Every write command supports <code>--dry-run</code> to preview the exact payload and <code>--wait</code> to confirm completion.</p>
+        </div>
+<pre><span class="comment"># 1. One-time Google sign-in (stored outside git at ~/.config/gwifi/config.json)</span>
+gwifi auth
+
+<span class="comment"># 2. Inspect router health, connected devices, and Home Graph preferences</span>
+gwifi status
+gwifi devices --macs
+gwifi doctor
+gwifi prefs get all
+
+<span class="comment"># 3. Configure DNS, port forwarding, WPA3, IPv6, or notifications safely</span>
+gwifi dns --mode custom --servers 1.1.1.1 1.0.0.1 --dry-run
+gwifi port-forward add --ip 192.168.86.20 --wan-port 51820 --proto udp --wait
+gwifi notifications --new-device on --dry-run
+
+<span class="comment"># 4. Back up config to YAML and launch the local Material Design 3 Web UI</span>
+gwifi export -o network.yaml
+gwifi ui</pre>
+      </div>
+    </section>
+
+    <section id="hardware">
+      <div class="container">
+        <div class="section-head">
+          <h2>Hardware verification status</h2>
+          <p>Transparent breakdown of what has been tested live on real router hardware vs. schema/dry-run verified.</p>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Command / Capability</th>
+                <th>Google Wifi</th>
+                <th>Nest Wifi / Pro</th>
+                <th>Notes</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td>Status, Devices, MACs, Realtime Metrics, Local <code>:80</code></td>
+                <td><span class="badge-ok">Verified on Google Wifi</span></td>
+                <td>Not yet tested</td>
+                <td>Read-only REST v2 + local LAN API</td>
+              </tr>
+              <tr>
+                <td>Port Forwarding (<code>port-forward add</code> / <code>delete</code>)</td>
+                <td><span class="badge-ok">Verified on Google Wifi</span></td>
+                <td>Not yet tested</td>
+                <td>Live create &amp; delete verified in Google Home app</td>
+              </tr>
+              <tr>
+                <td>Custom / Auto / ISP DNS (<code>dns</code>)</td>
+                <td><span class="badge-ok">Verified on Google Wifi</span></td>
+                <td>Not yet tested</td>
+                <td>Live write verified with <code>--wait</code></td>
+              </tr>
+              <tr>
+                <td>IPv6, UPnP, WPA3 (<code>ipv6</code>, <code>upnp</code>, <code>wpa3</code>)</td>
+                <td><span class="badge-ok">Verified on Google Wifi</span></td>
+                <td>Not yet tested</td>
+                <td>Applied and verified live via <code>gwifi groups</code></td>
+              </tr>
+              <tr>
+                <td>Home Graph Preferences (<code>prefs get</code>, <code>notifications</code>)</td>
+                <td><span class="badge-ok">Verified on Google Wifi</span></td>
+                <td>Not yet tested</td>
+                <td>Live read, write, and restore verified</td>
+              </tr>
+              <tr>
+                <td>Declarative Backup &amp; Health Audit (<code>export</code>, <code>plan</code>, <code>doctor</code>)</td>
+                <td><span class="badge-ok">Verified on Google Wifi</span></td>
+                <td>Not yet tested</td>
+                <td>Zero-drift round-trip verified</td>
+              </tr>
+              <tr>
+                <td>Static IP, Rename, Guest Wi-Fi, LAN, Bridge, Local WAN, Family Wi-Fi</td>
+                <td><span class="badge-dry">Schema &amp; dry-run verified</span></td>
+                <td>Not yet tested</td>
+                <td>Decoded from Google Home <code>4.42.29.2</code>; preview with <code>--dry-run</code> first</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p style="margin-top: 14px; font-size: 0.9rem; color: var(--text-secondary);">
+          Own a Nest Wifi or Nest Wifi Pro? Share a live test report on
+          <a href="https://github.com/gitedmond/google-wifi-api/issues" target="_blank" rel="noopener">GitHub Issues</a>.
+        </p>
+      </div>
+    </section>
+
+    <section id="ecosystem" class="alt">
+      <div class="container">
+        <div class="section-head">
+          <h2>How it was built</h2>
+          <p>Read the full reverse-engineering story or try the generalized Android gRPC toolkit spawned from this project.</p>
+        </div>
+        <div class="grid-3">
+          <div class="card">
+            <span class="tag">Technical Write-Up</span>
+            <h3>Reverse-Engineering Google Wifi's Private gRPC API</h3>
+            <p>Full walkthrough of unpacking Google Home APKs, decoding Proto3 wire schemas, building the desktop app, and live-verifying writes.</p>
+            <p style="margin-top: 12px;"><a href="https://dev.to/gitedmond/reverse-engineering-google-wifis-private-grpc-api-to-build-a-cli-desktop-app-hacs-integration--2n33" target="_blank" rel="noopener">Read on Dev.to →</a></p>
+          </div>
+          <div class="card">
+            <span class="tag">Sister Project</span>
+            <h3>apkgrpc — Pure-Python Android DEX gRPC Extractor</h3>
+            <p>Generalized pure-Python toolkit that extracts R8-obfuscated Protobuf Lite &amp; gRPC services from Android APKs in seconds without Java or JADX.</p>
+            <p style="margin-top: 12px;"><a href="https://github.com/gitedmond/apkgrpc" target="_blank" rel="noopener">Explore apkgrpc →</a></p>
+          </div>
+          <div class="card">
+            <span class="tag">AI Agents</span>
+            <h3>Built for Safe Agent Automation</h3>
+            <p>Includes <code>AGENTS.md</code>, <code>llms.txt</code>, and a stdio MCP server (<code>gwifi-mcp</code>) with <code>dry_run=True</code> by default on every mutating tool.</p>
+            <p style="margin-top: 12px;"><a href="https://github.com/gitedmond/google-wifi-api/blob/main/AGENTS.md" target="_blank" rel="noopener">Read AGENTS.md →</a></p>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="container footer-inner">
+      <div>
+        <strong>gwifi</strong> is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/gitedmond/google-wifi-api" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://pypi.org/project/gwifi/" target="_blank" rel="noopener">PyPI</a>
+        <a href="https://github.com/gitedmond/google-wifi-api/releases/latest" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/gitedmond/google-wifi-api/blob/main/LICENSE" target="_blank" rel="noopener">MITNC-1.0 License</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    (function () {
+      const root = document.documentElement;
+      const toggle = document.getElementById("themeToggle");
+      const heroImg = document.getElementById("heroScreenshot");
+      const shotLight = document.getElementById("shotLight");
+      const shotDark = document.getElementById("shotDark");
+
+      function setShot(mode) {
+        if (mode === "dark") {
+          heroImg.src = "screenshots/ui-dark.png";
+          shotDark.classList.add("active");
+          shotLight.classList.remove("active");
+        } else {
+          heroImg.src = "screenshots/ui-light.png";
+          shotLight.classList.add("active");
+          shotDark.classList.remove("active");
+        }
+      }
+
+      function applyTheme(theme) {
+        root.setAttribute("data-theme", theme);
+        setShot(theme);
+        try { localStorage.setItem("gwifi-docs-theme", theme); } catch (_) {}
+      }
+
+      const saved = (() => { try { return localStorage.getItem("gwifi-docs-theme"); } catch (_) { return null; } })();
+      const initial = saved || (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
+      applyTheme(initial);
+
+      toggle.addEventListener("click", () => {
+        applyTheme(root.getAttribute("data-theme") === "dark" ? "light" : "dark");
+      });
+      shotLight.addEventListener("click", () => setShot("light"));
+      shotDark.addEventListener("click", () => setShot("dark"));
+
+      const copyBtn = document.getElementById("copyPip");
+      copyBtn.addEventListener("click", () => {
+        navigator.clipboard.writeText("pip install gwifi").then(() => {
+          copyBtn.textContent = "Copied";
+          setTimeout(() => { copyBtn.textContent = "Copy"; }, 1600);
+        });
+      });
+    })();
+  </script>
+</body>
+</html>

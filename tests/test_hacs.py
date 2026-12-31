@@ -15,7 +15,7 @@ COMP = ROOT / "custom_components" / "gwifi"
 def test_hacs_and_manifest_valid():
     hacs = json.loads((ROOT / "hacs.json").read_text(encoding="utf-8"))
     assert hacs["name"]
-    assert hacs["render_readme"] is True
+    assert hacs["homeassistant"]
 
     manifest = json.loads((COMP / "manifest.json").read_text(encoding="utf-8"))
     assert manifest["domain"] == "gwifi"

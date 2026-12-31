@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "gwifi"
 version = "1.1.0"
-description = "Cross-platform Python CLI, Web UI, Desktop app, MCP server, and REST/gRPC/local client for Google Wifi and Nest Wifi"
+description = "Manage Google Wifi & Nest Wifi from Windows, macOS, or Linux: port forwarding, custom DNS, DHCP static IPs, desktop app, web UI, CLI, Home Assistant, and MCP server"
 readme = "PYPI_README.md"
 requires-python = ">=3.10"
 license = { file = "LICENSE" }
@@ -15,20 +15,23 @@ authors = [
 keywords = [
     "google-wifi",
     "nest-wifi",
+    "desktop-app",
+    "web-ui",
+    "windows",
+    "router-admin",
+    "port-forwarding",
+    "dns",
+    "static-ip",
     "google-home",
-    "googlehomefoyer",
     "router",
     "mesh-wifi",
-    "grpc",
-    "protobuf",
+    "home-assistant",
+    "hacs",
     "cli",
     "homelab",
     "network-automation",
-    "dns",
-    "port-forwarding",
+    "grpc",
     "mcp",
-    "home-assistant",
-    "fastapi",
 ]
 classifiers = [
     "Development Status :: 4 - Beta",
@@ -85,7 +88,7 @@ gwifi-mcp = "gwifi.mcp_server:main"
 gwifi-desktop = "gwifi.desktop:main"
 
 [project.urls]
-Homepage = "https://github.com/gitedmond/google-wifi-api"
+Homepage = "https://gitedmond.github.io/google-wifi-api/"
 Repository = "https://github.com/gitedmond/google-wifi-api"
 Issues = "https://github.com/gitedmond/google-wifi-api/issues"
 

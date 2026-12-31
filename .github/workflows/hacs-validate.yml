@@ -1,0 +1,30 @@
+name: Validate HACS & Hassfest
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "hacs.json"
+      - "custom_components/**"
+      - ".github/workflows/hacs-validate.yml"
+  pull_request:
+    paths:
+      - "hacs.json"
+      - "custom_components/**"
+      - ".github/workflows/hacs-validate.yml"
+  workflow_dispatch:
+
+jobs:
+  hassfest:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: home-assistant/actions/hassfest@master
+
+  hacs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hacs/action@main
+        with:
+          category: integration

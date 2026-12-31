@@ -1,13 +1,18 @@
-# gwifi — Programmatic CLI, Web UI, Desktop App, Home Assistant & MCP for Google Wifi / Nest Wifi
+# gwifi — Manage Google Wifi & Nest Wifi from Windows, macOS, or Linux
 
+[![Website](https://img.shields.io/badge/website-gitedmond.github.io-1a73e8)](https://gitedmond.github.io/google-wifi-api/)
 [![PyPI](https://img.shields.io/pypi/v/gwifi)](https://pypi.org/project/gwifi/)
 [![CI](https://github.com/gitedmond/google-wifi-api/actions/workflows/ci.yml/badge.svg)](https://github.com/gitedmond/google-wifi-api/actions/workflows/ci.yml)
 [![GitHub Release](https://img.shields.io/github/v/release/gitedmond/google-wifi-api)](https://github.com/gitedmond/google-wifi-api/releases/latest)
 [![License: MITNC-1.0](https://img.shields.io/badge/license-MITNC--1.0-blue)](LICENSE)
 
-Control and automate **Google Wifi** and **Nest Wifi** routers from **Windows, Linux, macOS, Docker/Proxmox, Home Assistant, or AI agents** — without the Google Home mobile app.
+Manage **Google Wifi** and **Nest Wifi** routers from your computer — configure **port forwarding, custom DNS, DHCP static IPs, guest Wi-Fi, WPA3, IPv6, UPnP, QoS preferences, and network backups** from **Windows, macOS, Linux, Docker, Home Assistant, or AI agents**, without the Google Home mobile app.
 
-Google Wifi does not provide a desktop app or a writable local web interface (`192.168.86.1/api/v1/status` is read-only). `gwifi` talks directly to Google's cloud Foyer API (`googlehomefoyer-pa.googleapis.com`) using both **REST v2** and **reverse-engineered Proto3 gRPC** (`NetworkSettingsService` **23/23**, `StationsService` **9/9**), plus the router's local `:8443` `/api/v1/wan-configuration` API.
+Google Wifi does not offer a desktop app or a writable local router admin page (`192.168.86.1/api/v1/status` is read-only). `gwifi` bridges that gap by talking directly to Google's cloud Foyer API (`googlehomefoyer-pa.googleapis.com`) over REST v2 and reverse-engineered Proto3 gRPC (`NetworkSettingsService` **23/23**, `StationsService` **9/9**, `UsersService` preferences), plus the router's local `:8443` `/api/v1/wan-configuration` API.
+
+- **Project Website & Downloads:** [gitedmond.github.io/google-wifi-api](https://gitedmond.github.io/google-wifi-api/)
+- **Technical Deep Dive:** [Reverse-Engineering Google Wifi's Private gRPC API (Dev.to)](https://dev.to/gitedmond/reverse-engineering-google-wifis-private-grpc-api-to-build-a-cli-desktop-app-hacs-integration--2n33)
+- **Sister Project:** [`apkgrpc`](https://github.com/gitedmond/apkgrpc) — standalone pure-Python Android APK/APKM gRPC & Protobuf Lite reverse-engineering engine generalized from this work.
 
 > **Disclaimer:** `gwifi` is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.
 
@@ -113,6 +118,33 @@ flowchart LR
 | Matter / Home Graph trait cmd | `gwifi mesh-command --structure <id> --target-path <p> --command-type <t>` | gRPC `MeshInteractionService/SendCommands` (`homegraph` scope) | Yes |
 
 All gRPC write schemas were extracted from Google Home Android `4.42.29.2` and documented in [schemas/PHASE2_FINDINGS.md](schemas/PHASE2_FINDINGS.md) and [API_AUDIT.md](API_AUDIT.md).
+
+---
+
+## Hardware Verification Status
+
+Every mutating command supports `--dry-run` so you can inspect the exact Proto3/JSON payload before sending anything to your router. Below is the exact live hardware test status as of `v1.1.0`:
+
+| Command / Feature | Google Wifi (Live Hardware) | Nest Wifi / Nest Wifi Pro | Notes |
+|---|---|---|---|
+| Read status, devices, MACs, metrics, local `:80` status | **Verified on Google Wifi** | Not yet tested | Read-only REST v2 + local LAN API |
+| Port forwarding (`port-forward add` / `delete`) | **Verified on Google Wifi** | Not yet tested | Tested live creation + deletion; confirmed visible in Google Home app |
+| Custom / Auto / ISP DNS (`dns`) | **Verified on Google Wifi** | Not yet tested | Tested live mode & DNS server updates with `--wait` |
+| IPv6 (`ipv6 --on\|--off`) | **Verified on Google Wifi** | Not yet tested | Applied and verified live via `gwifi groups` |
+| UPnP (`upnp --on\|--off`) | **Verified on Google Wifi** | Not yet tested | Applied and verified live via `gwifi groups` |
+| WPA3 (`wpa3 --on\|--off`) | **Verified on Google Wifi** | Not yet tested | Applied and verified live via `gwifi groups` |
+| Home Graph preferences (`prefs get`, `notifications`) | **Verified on Google Wifi** | Not yet tested | Live-verified read + write + restore (`--new-device on/off`) |
+| Declarative backup & drift (`export`, `plan`) | **Verified on Google Wifi** | Not yet tested | Live-verified zero-drift round-trip (`plan --exit-code` = `0`) |
+| Network health audit (`doctor`) | **Verified on Google Wifi** | Not yet tested | Live-verified 7-check audit |
+| Static DHCP IP (`static-ip`), Rename device (`rename-device`) | Schema & `--dry-run` verified | Not yet tested | Exact Proto3 fields decoded from Google Home `4.42.29.2` |
+| Primary / Guest Wi-Fi (`wifi`, `guest-wifi`), PSKs (`psks`) | Schema & `--dry-run` verified | Not yet tested | Use `--dry-run` first; changing SSID/PSK disconnects clients |
+| LAN subnet / DHCP pool (`lan`), Bridge mode (`bridge-mode`) | Schema & `--dry-run` verified | Not yet tested | High-impact network changes — test with `--dry-run` first |
+| Local WAN config (`wan dhcp\|pppoe\|static`) | Schema & `--dry-run` verified | Not yet tested | Targets local router `https://<ip>:8443/api/v1/wan-configuration` |
+| Family Wi-Fi (`labels`, `safe-search`, `family-pause`, `schedule`) | Schema & `--dry-run` verified | Not yet tested | Exact `StationsService` / `FamilyHubService` schemas decoded |
+| QoS / Labs / Channel / AFC (`qos`, `prefs set`) | Read verified; write `--dry-run` verified | Not yet tested | Shares exact `SetUserPreferences` wire format verified by `notifications` |
+| 160 MHz (`bandwidth-160mhz`), PPN (`ppn`), Reboot (`reboot`) | Schema & `--dry-run` verified | Not yet tested | 160 MHz requires hardware supporting 160 MHz channels (Nest Wifi Pro) |
+
+> **Have a Nest Wifi or Nest Wifi Pro?** Hardware test reports (pass or fail, with `--dry-run` or redacted output) are very welcome in [GitHub Issues](https://github.com/gitedmond/google-wifi-api/issues).
 
 ---
 
