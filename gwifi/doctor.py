@@ -370,15 +370,36 @@ def run_doctor(
         )
 
     # 7. AP Availability, Firmware Consistency, and 2.4 GHz Crowding
-    ap_statuses = {str(a.get("apId")): str(a.get("apState") or "") for a in (status.get("apStatuses") or []) if a.get("apId")}
     aps = group.get("accessPoints") or []
-    offline_aps = [
-        str(a.get("id"))
-        for a in aps
-        if "OFFLINE" in ap_statuses.get(str(a.get("id")), "").upper()
+    reports = status.get("apStatuses") or []
+    if not isinstance(aps, list):
+        aps = []
+    if not isinstance(reports, list):
+        reports = []
+
+    def point_id(item: Any, key: str) -> str:
+        value = item.get(key) if isinstance(item, dict) else None
+        return value if isinstance(value, str) and value.strip() else ""
+
+    point_ids = {point_id(ap, "id") for ap in aps}
+    online, offline_aps = set(), set()
+    for report in reports:
+        aid = point_id(report, "apId")
+        if not aid or aid not in point_ids:
+            continue
+        state = str(report.get("apState") or "").upper()
+        if state in {"AP_OFFLINE", "OFFLINE"}:
+            offline_aps.add(aid)
+        elif state in {"AP_ONLINE", "ONLINE"}:
+            online.add(aid)
+
+    # Only one positive report per configured point can establish mesh health.
+    complete = bool(aps) and len(online) == len(reports) == len(aps)
+    versions = [
+        point_id(ap.get("accessPointProperties"), "firmwareVersion")
+        for ap in aps if isinstance(ap, dict)
     ]
-    fws = {str((a.get("accessPointProperties") or {}).get("firmwareVersion") or "") for a in aps}
-    fws.discard("")
+    fws = set(versions) - {""}
 
     if offline_aps:
         checks.append(
@@ -389,6 +410,17 @@ def run_doctor(
                 "crit",
                 f"{len(offline_aps)} mesh access point(s) offline.",
                 "Check power and placement of offline point(s).",
+            )
+        )
+    elif not complete:
+        checks.append(
+            _make_check(
+                "ap_health",
+                "mesh",
+                "Access Point Health",
+                "warn",
+                "Mesh inventory or status is incomplete or ambiguous.",
+                "Check the access points in Google Home before assuming they are online.",
             )
         )
     elif len(fws) > 1:
@@ -413,7 +445,8 @@ def run_doctor(
             )
         )
     else:
-        checks.append(_make_check("ap_health", "mesh", "Access Point Health", "pass", f"All {len(aps)} mesh point(s) online with consistent firmware."))
+        suffix = " with consistent firmware" if all(versions) else ""
+        checks.append(_make_check("ap_health", "mesh", "Access Point Health", "pass", f"All {len(aps)} mesh point(s) online{suffix}."))
 
     wireless = [s for s in stations if s.get("connected") and "ETHERNET" not in str(s.get("wirelessBand") or "").upper()]
     on_24 = [s for s in wireless if "2" in str(s.get("wirelessBand") or "")]
