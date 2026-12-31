@@ -1105,6 +1105,60 @@ async function applyIacPlan() {
   }, { refreshAfter: true });
 }
 
+/* Home Graph User Preferences (UsersService/{Get,Set}UserPreferences) */
+async function loadHomeGraphPrefs() {
+  const list = document.getElementById("prefs-list");
+  if (!list) return;
+  list.innerHTML = '<div class="body-small muted">Loading Home Graph preferences…</div>';
+  try {
+    const data = await apiFetch("/api/prefs?selector=all");
+    const sections = Object.values(data || {});
+    const html = sections.map((sec) => {
+      if (!sec || !sec.supported) {
+        return `<div class="doctor-row"><div class="doctor-row-main"><div class="doctor-row-head"><span class="badge badge-sm pill-info">${esc(sec?.selector || "")}</span><span class="row-title">Unsupported on this hardware</span></div></div></div>`;
+      }
+      const items = sec.items || [];
+      if (!items.length) return "";
+      const rows = items.map((it) => {
+        const checked = it.enabled === true ? "checked" : "";
+        const catKey = esc(it.alias || it.category_id);
+        const selKey = esc(sec.selector);
+        return `<div class="inline-switch-row">
+          <div>
+            <div class="row-title">${esc(it.title || catKey)}</div>
+            <div class="row-sub">${esc(it.description || `${sec.selector} · id ${it.category_id}`)}</div>
+          </div>
+          <label class="m3-switch" aria-label="${esc(it.title || catKey)}">
+            <input type="checkbox" ${checked} onchange="toggleHomeGraphPref('${selKey}', '${catKey}', this)" />
+            <span class="m3-track"><span class="m3-thumb"><span class="material-symbols-rounded">check</span></span></span>
+          </label>
+        </div>`;
+      }).join("");
+      return `<div class="mb-12"><div class="label-large mb-8">${esc(sec.selector.toUpperCase())}</div><div class="form-stack">${rows}</div></div>`;
+    }).join("");
+    list.innerHTML = html || '<div class="body-small muted">No preferences returned.</div>';
+    recordLog("Load Home Graph preferences", data);
+  } catch (err) {
+    list.innerHTML = `<div class="body-small muted">Failed to load preferences: ${esc(err.message)}</div>`;
+  }
+}
+
+async function toggleHomeGraphPref(selector, category, checkbox) {
+  const enabled = Boolean(checkbox.checked);
+  const res = await runAction(`Pref ${selector}/${category}=${enabled ? "on" : "off"}`, "/api/actions/prefs", {
+    selector,
+    category,
+    enabled,
+    dry_run: state.dryRun,
+  });
+  if (!res || res.dry_run) {
+    // keep checkbox matching live state when dry-run previews only
+    if (res && res.dry_run) checkbox.checked = !enabled;
+  } else {
+    await loadHomeGraphPrefs();
+  }
+}
+
 async function requestReboot(apId = null, name = "entire mesh") {
   if (!state.dryRun) {
     const ok = await confirmAction({

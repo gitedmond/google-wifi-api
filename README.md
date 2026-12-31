@@ -11,7 +11,7 @@ Google Wifi does not provide a desktop app or a writable local web interface (`1
 
 > **Disclaimer:** `gwifi` is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.
 
-## Five Ways to Use `gwifi` (`v1.0.0`)
+## Five Ways to Use `gwifi` (`v1.1.0`)
 
 1. **Python CLI & Library (PyPI):** `pip install gwifi` (or `pipx install gwifi`) — automated via GitHub Actions Trusted Publishing (`.github/workflows/publish-pypi.yml`).
 2. **Local Web Dashboard (`gwifi ui` + Docker):** Material Design 3 router admin portal at `http://127.0.0.1:8787` with Light/Dark themes, guided Google sign-in, live mesh status, device controls, usage bars, **Dry-Run Preview**, and optional `GWIFI_UI_TOKEN` protection (`Dockerfile` & `docker-compose.yml`).
@@ -109,6 +109,7 @@ flowchart LR
 | Historical mesh speed results | `gwifi mesh-results` | gRPC `InsightsService/GetMeshSpeedTestResults` | Yes |
 | PPN (VPN) status & exclusions | `gwifi ppn status` / `exclude\|include --stations ...` | gRPC `GetPpn` / `UpdatePpnStationExclusionRules` | Yes |
 | Recurring pause schedules | `gwifi schedule create\|update\|delete ...` | gRPC `FamilyHubService/{Create,Update,Delete}BlockingSchedule` | Yes |
+| Home Graph user preferences (QoS, Labs, Channel, Notifications, ISP Access, AFC) | `gwifi prefs get\|set ...`, `gwifi qos ...`, `gwifi notifications ...` | gRPC `UsersService/{Get,Set}UserPreferences` (`homegraph` scope) | Yes (`--dry-run`) |
 | Matter / Home Graph trait cmd | `gwifi mesh-command --structure <id> --target-path <p> --command-type <t>` | gRPC `MeshInteractionService/SendCommands` (`homegraph` scope) | Yes |
 
 All gRPC write schemas were extracted from Google Home Android `4.42.29.2` and documented in [schemas/PHASE2_FINDINGS.md](schemas/PHASE2_FINDINGS.md) and [API_AUDIT.md](API_AUDIT.md).
@@ -249,6 +250,11 @@ gwifi wan dhcp [--ip 192.168.86.1] [--dry-run]
 gwifi wan pppoe --username <user> [--dry-run]          # prompts hidden for password
 gwifi wan static --wan-ip <ip> --netmask <mask> --gateway <gw> [--dry-run]
 
+# Home Graph user preferences (Preferred Activities QoS, Labs, Channel, Notifications, ISP Access, AFC)
+gwifi prefs get all
+gwifi qos --video-conferencing on --dry-run
+gwifi notifications --new-device on --dry-run
+
 # Generic Home Graph / Matter trait command (homegraph OAuth scope)
 gwifi mesh-command --structure <structure_id> --target-path <target_path> --command-type <type_url> [--payload-base64 <b64>]
 ```
@@ -379,7 +385,7 @@ If a future Google Home Android update changes or adds gRPC RPCs:
   - **Bridge Mode** uses cloud gRPC `NetworkSettingsService/UpdateBridgeMode` (`gwifi bridge-mode --on|--off`), though Google Home restricts it to a single standalone root AP (no mesh leaf nodes, Guest Wi-Fi disabled).
   - **WAN mode** (DHCP / PPPoE / Static IPv4) uses the router's local HTTPS API (`POST https://<router_ip>:8443/api/v1/wan-configuration`, via `gwifi wan dhcp|pppoe|static`), auto-fetching `cast-local-authorization-token` from the root AP via `GET /v2/groups`. Requires LAN connectivity to the router.
 - **What is still outside `gwifi` CLI writes?**
-  Preferred Activities QoS (Video Conferencing / Gaming / VoIP), Wi-Fi Labs, Notifications, Software Channel, and AFC live in Home Graph's dynamic `UsersService/{Get,Set}UserPreferences` engine; Matter traits use `gwifi mesh-command`; OOBE/BLE setup and destructive factory resets (`DeleteGroup`/`DeleteAccessPoint`) are intentionally omitted for safety.
+  Preferred Activities QoS, Wi-Fi Labs, Notifications, Software Channel, ISP Access, and AFC are now mapped via `gwifi prefs` / `gwifi qos` / `gwifi notifications` (`UsersService/{Get,Set}UserPreferences`). Only Matter traits (via generic `gwifi mesh-command`), OOBE/BLE setup, and destructive factory resets (`DeleteGroup`/`DeleteAccessPoint`) remain outside dedicated typed commands.
 
 ---
 

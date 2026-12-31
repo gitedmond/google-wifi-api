@@ -511,6 +511,31 @@ def create_mcp_server(
         plan = iac.compute_plan(current, desired, prune=prune)
         return redact_sensitive(iac.apply_plan(client, gid, plan, dry_run=dry_run, wait=wait))
 
+    @mcp.tool(description="Read Home Graph Wi-Fi user preferences (qos, labs, channel, notifications, isp-access, afc, or all).")
+    def gwifi_get_preferences(
+        selector: str = "all",
+        group_id: str | None = None,
+    ) -> dict[str, Any]:
+        client, cfg = _build_client(dry_run=False)
+        gid = _resolve_gid(client, cfg, group_id)
+        if selector == "all":
+            return redact_sensitive(
+                {sel: settings.get_user_preferences(client, gid, sel) for sel in settings.PREF_SELECTORS}
+            )
+        return redact_sensitive(settings.get_user_preferences(client, gid, selector))
+
+    @mcp.tool(description="Toggle a Home Graph Wi-Fi user preference (e.g. QoS, notifications, labs). Defaults to dry_run=True.")
+    def gwifi_set_preference(
+        selector: str,
+        category: str,
+        enabled: bool,
+        dry_run: bool = True,
+        group_id: str | None = None,
+    ) -> dict[str, Any]:
+        client, cfg = _build_client(dry_run=dry_run)
+        gid = _resolve_gid(client, cfg, group_id, allow_placeholder=dry_run)
+        return redact_sensitive(settings.set_user_preference(client, gid, selector, category, enabled))
+
     return mcp
 
 

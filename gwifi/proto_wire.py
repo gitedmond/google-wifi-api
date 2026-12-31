@@ -519,3 +519,191 @@ def parse_mesh_send_commands_response(resp_bytes: bytes) -> dict[str, Any]:
                             }
                     responses.append(entry)
     return {"responses": responses, "count": len(responses)}
+
+
+def encode_get_user_preferences_request(structure_id: str, selector: int) -> bytes:
+    """Encode UsersService/GetUserPreferences request (bcbx).
+
+    Verified from achn.java & bcbx.java:
+      #1 string structure_id
+      #2 repeated enum bcla (selector)
+      #3 message bawf (#1 string structure_id)
+    """
+    return (
+        encode_field_string(1, structure_id)
+        + encode_field_varint(2, int(selector))
+        + encode_field_bytes(3, encode_field_string(1, structure_id))
+    )
+
+
+def encode_preference_value(
+    *,
+    enabled: bool | None = None,
+    int_value: int | None = None,
+    str_value: str | None = None,
+) -> bytes:
+    """Encode UsersService preference value (bclm).
+
+    Verified from bclm.java, b.java:bW, and achk.java:459:
+      #1 enum ToggleState (1 = ON / ENABLED, 2 = OFF / DISABLED)
+      #2 int32 value
+      #3 string value
+    """
+    if enabled is not None:
+        return encode_field_varint(1, 1 if enabled else 2)
+    if int_value is not None:
+        return encode_field_varint(2, int(int_value), emit_default=True)
+    if str_value is not None:
+        return encode_field_string(3, str(str_value), emit_empty=True)
+    raise ValueError("One of enabled, int_value, or str_value must be provided.")
+
+
+def encode_set_user_preferences_request(
+    structure_id: str,
+    selector: int,
+    updates: list[dict[str, Any]],
+) -> bytes:
+    """Encode UsersService/SetUserPreferences request (bcch).
+
+    Verified from achk.java:240-272, bcch.java, bcll.java, bcli.java:
+      #1 string structure_id
+      #2 repeated message bcll (#1 message bcli, #2 message bclm)
+      #4 enum bcla (selector)
+      #5 message bawf (#1 string structure_id)
+    """
+    out = bytearray()
+    out.extend(encode_field_string(1, structure_id))
+    for upd in updates:
+        raw_bcli = upd.get("raw_bcli")
+        if isinstance(raw_bcli, (bytes, bytearray)) and raw_bcli:
+            bcli_bytes = bytes(raw_bcli)
+        elif upd.get("bcli_hex"):
+            bcli_bytes = bytes.fromhex(str(upd["bcli_hex"]))
+        else:
+            category_id = int(upd["category_id"])
+            bcli_bytes = encode_field_varint(2, category_id)
+        bclm_bytes = encode_preference_value(
+            enabled=upd.get("enabled"),
+            int_value=upd.get("int_value"),
+            str_value=upd.get("str_value"),
+        )
+        bcll_bytes = encode_field_bytes(1, bcli_bytes) + encode_field_bytes(2, bclm_bytes)
+        out.extend(encode_field_bytes(2, bcll_bytes))
+    out.extend(encode_field_varint(4, int(selector)))
+    out.extend(encode_field_bytes(5, encode_field_string(1, structure_id)))
+    return bytes(out)
+
+
+def _decode_bcli(raw: bytes) -> dict[str, Any]:
+    category_id = 0
+    for fnum, wtype, val in decode_fields(raw):
+        if fnum == 2 and wtype == 0 and isinstance(val, int):
+            category_id = val
+    return {"category_id": category_id, "bcli_hex": raw.hex()}
+
+
+def _decode_bclm(raw: bytes) -> dict[str, Any]:
+    out: dict[str, Any] = {"value_type": "none", "enabled": None, "int_value": None, "str_value": None}
+    for fnum, wtype, val in decode_fields(raw):
+        if fnum == 1 and wtype == 0 and isinstance(val, int):
+            out["value_type"] = "toggle"
+            out["toggle_enum"] = val
+            out["enabled"] = True if val == 1 else (False if val == 2 else None)
+        elif fnum == 2 and wtype == 0 and isinstance(val, int):
+            out["value_type"] = "int"
+            out["int_value"] = val
+        elif fnum == 3 and wtype == 2 and isinstance(val, bytes):
+            out["value_type"] = "str"
+            out["str_value"] = val.decode("utf-8", errors="replace")
+    return out
+
+
+def _decode_bclk_node(raw: bytes, flat_items: list[dict[str, Any]]) -> dict[str, Any]:
+    node: dict[str, Any] = {
+        "category_id": 0,
+        "bcli_hex": "",
+        "title": "",
+        "description": "",
+        "control_type": 0,
+        "value_type": "none",
+        "enabled": None,
+        "int_value": None,
+        "str_value": None,
+        "children": [],
+    }
+    for fnum, wtype, val in decode_fields(raw):
+        if fnum == 1 and wtype == 2 and isinstance(val, bytes):
+            info = _decode_bcli(val)
+            node["category_id"] = info["category_id"]
+            node["bcli_hex"] = info["bcli_hex"]
+        elif fnum == 2 and wtype == 2 and isinstance(val, bytes):
+            vinfo = _decode_bclm(val)
+            node["value_type"] = vinfo["value_type"]
+            node["enabled"] = vinfo["enabled"]
+            node["int_value"] = vinfo["int_value"]
+            node["str_value"] = vinfo["str_value"]
+            if "toggle_enum" in vinfo:
+                node["toggle_enum"] = vinfo["toggle_enum"]
+        elif fnum == 3 and wtype == 2 and isinstance(val, bytes):
+            node["title"] = val.decode("utf-8", errors="replace")
+        elif fnum == 4 and wtype == 2 and isinstance(val, bytes):
+            try:
+                txt = val.decode("utf-8")
+                if txt and all(ch.isprintable() or ch in "\n\r\t" for ch in txt):
+                    node["description"] = txt
+            except UnicodeDecodeError:
+                pass
+        elif fnum == 6 and wtype == 2 and isinstance(val, bytes):
+            node["children"].append(_decode_bclk_node(val, flat_items))
+        elif fnum == 7 and wtype == 0 and isinstance(val, int):
+            node["control_type"] = val
+
+    if node["value_type"] != "none" and node["category_id"]:
+        flat_items.append(
+            {
+                "category_id": node["category_id"],
+                "title": node["title"],
+                "description": node["description"],
+                "control_type": node["control_type"],
+                "value_type": node["value_type"],
+                "enabled": node["enabled"],
+                "int_value": node["int_value"],
+                "str_value": node["str_value"],
+                "bcli_hex": node["bcli_hex"],
+            }
+        )
+    return node
+
+
+def parse_user_preferences_response(resp_bytes: bytes) -> dict[str, Any]:
+    """Parse UsersService/GetUserPreferences response (bcby)."""
+    roots: list[dict[str, Any]] = []
+    flat_items: list[dict[str, Any]] = []
+    for fnum, wtype, val in decode_fields(resp_bytes):
+        if fnum == 1 and wtype == 2 and isinstance(val, bytes):
+            roots.append(_decode_bclk_node(val, flat_items))
+    return {"roots": roots, "items": flat_items, "count": len(flat_items)}
+
+
+def parse_set_user_preferences_response(resp_bytes: bytes) -> dict[str, Any]:
+    """Parse UsersService/SetUserPreferences response (bcci)."""
+    roots: list[dict[str, Any]] = []
+    flat_items: list[dict[str, Any]] = []
+    error_message = ""
+    status_code = 0
+    for fnum, wtype, val in decode_fields(resp_bytes):
+        if fnum == 1 and wtype == 2 and isinstance(val, bytes):
+            roots.append(_decode_bclk_node(val, flat_items))
+        elif fnum == 2 and wtype == 2 and isinstance(val, bytes):
+            for sf, sw, sv in decode_fields(val):
+                if sf == 4 and sw == 2 and isinstance(sv, bytes):
+                    error_message = sv.decode("utf-8", errors="replace")
+                elif sf == 5 and sw == 0 and isinstance(sv, int):
+                    status_code = sv
+    return {
+        "ok": not error_message,
+        "roots": roots,
+        "items": flat_items,
+        "status_code": status_code,
+        "error_message": error_message,
+    }

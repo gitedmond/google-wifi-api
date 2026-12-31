@@ -270,6 +270,101 @@ def cmd_schema_diff(args: argparse.Namespace) -> int:
     return code
 
 
+def _print_pref_section(res: dict[str, Any]) -> None:
+    sel = res.get("selector")
+    sid = res.get("selector_id")
+    if not res.get("supported", True):
+        print(f"=== {sel} ({sid}) — UNSUPPORTED on this hardware ===")
+        if res.get("error"):
+            print(f"  {res['error']}")
+        return
+    print(f"=== {sel} ({sid}) ===")
+    items = res.get("items") or []
+    if not items:
+        print("  (no toggle items returned)")
+        return
+    for it in items:
+        state_str = "ON " if it.get("enabled") is True else ("OFF" if it.get("enabled") is False else str(it.get("value_type")))
+        alias = it.get("alias") or str(it.get("category_id"))
+        print(f"  [{state_str}] {alias} (id={it['category_id']}): {it.get('title') or ''}")
+
+
+def cmd_prefs(args: argparse.Namespace) -> int:
+    if args.prefs_action == "get":
+        client, cfg = _build_client(args, dry_run=args.dry_run)
+        gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+        targets = list(settings.PREF_SELECTORS.keys()) if args.selector == "all" else [args.selector]
+        results: dict[str, Any] = {}
+        for sel in targets:
+            results[sel] = settings.get_user_preferences(client, gid, sel)
+        if args.json or args.dry_run:
+            out = results if args.selector == "all" else results[targets[0]]
+            if not args.raw and isinstance(out, dict):
+                out = redact_sensitive(out)
+            _print_json(out)
+        else:
+            for res in results.values():
+                _print_pref_section(res)
+        return 0
+
+    # set
+    enabled = bool(args.on)
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    res = settings.set_user_preference(client, gid, args.selector, args.category, enabled)
+    _print_json(redact_sensitive(res))
+    return 0
+
+
+def cmd_qos(args: argparse.Namespace) -> int:
+    updates = []
+    for flag, key in (
+        ("video_conferencing", "video_conferencing"),
+        ("gaming", "gaming"),
+        ("voip", "voip"),
+    ):
+        val = getattr(args, flag, None)
+        if val is not None:
+            updates.append((key, val == "on"))
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    if not updates:
+        res = settings.get_user_preferences(client, gid, "qos")
+        if args.json or args.dry_run:
+            _print_json(redact_sensitive(res))
+        else:
+            _print_pref_section(res)
+        return 0
+    out = [settings.set_qos_activity(client, gid, key, on) for key, on in updates]
+    _print_json(redact_sensitive(out[0] if len(out) == 1 else {"results": out}))
+    return 0
+
+
+def cmd_notifications(args: argparse.Namespace) -> int:
+    updates = []
+    for flag, key in (
+        ("new_device", "notify_new_device"),
+        ("guest_new_device", "notify_new_device_guest"),
+        ("psk_mismatch", "notify_psk_mismatch"),
+        ("offline", "notify_offline"),
+    ):
+        val = getattr(args, flag, None)
+        if val is not None:
+            updates.append((key, val == "on"))
+    client, cfg = _build_client(args, dry_run=args.dry_run)
+    gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
+    if not updates:
+        res = settings.get_user_preferences(client, gid, "notifications")
+        if args.json or args.dry_run:
+            _print_json(redact_sensitive(res))
+        else:
+            _print_pref_section(res)
+        return 0
+    out = [settings.set_user_preference(client, gid, "notifications", key, on) for key, on in updates]
+    _print_json(redact_sensitive(out[0] if len(out) == 1 else {"results": out}))
+    return 0
+
+
 def cmd_groups(args: argparse.Namespace) -> int:
     client, _ = _build_client(args)
     data = client.get_groups()
@@ -1534,6 +1629,52 @@ def build_parser() -> argparse.ArgumentParser:
     p_sd.add_argument("--format", choices=["md", "json"], default="md", help="Output format (default: md)")
     p_sd.add_argument("--fail-on-breaking", action="store_true", help="Exit 2 when breaking changes are detected")
     p_sd.set_defaults(func=cmd_schema_diff)
+
+    # --- Home Graph User Preferences (UsersService/{Get,Set}UserPreferences) ---
+
+    p_prefs = sub.add_parser(
+        "prefs",
+        help="Read or update Home Graph Wi-Fi user preferences (QoS, Labs, Channel, Notifications, ISP Access, AFC)",
+    )
+    prefs_sub = p_prefs.add_subparsers(dest="prefs_action", required=True)
+
+    p_pg = prefs_sub.add_parser("get", help="Read Home Graph preference tree(s) (read-only)")
+    p_pg.add_argument(
+        "selector",
+        nargs="?",
+        default="all",
+        help="Selector alias (qos, labs, channel, notifications, isp-access, afc, all) or integer bcla ID",
+    )
+    p_pg.add_argument("--json", action="store_true", help="Output JSON")
+    p_pg.add_argument("--raw", action="store_true", help="Do not redact output JSON")
+    p_pg.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_pg.set_defaults(func=cmd_prefs)
+
+    p_ps = prefs_sub.add_parser("set", help="Set a Home Graph preference toggle (UsersService/SetUserPreferences)")
+    p_ps.add_argument("--selector", required=True, help="Selector alias or integer bcla ID")
+    p_ps.add_argument("--category", required=True, help="Category alias or integer bckz ID")
+    ps_mode = p_ps.add_mutually_exclusive_group(required=True)
+    ps_mode.add_argument("--on", action="store_true", help="Enable preference")
+    ps_mode.add_argument("--off", action="store_true", help="Disable preference")
+    p_ps.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_ps.set_defaults(func=cmd_prefs)
+
+    p_qos = sub.add_parser("qos", help="Inspect or toggle Preferred Activities QoS (Video Conferencing, Gaming, VoIP)")
+    p_qos.add_argument("--video-conferencing", choices=["on", "off"], default=None)
+    p_qos.add_argument("--gaming", choices=["on", "off"], default=None)
+    p_qos.add_argument("--voip", choices=["on", "off"], default=None)
+    p_qos.add_argument("--json", action="store_true", help="Output JSON")
+    p_qos.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_qos.set_defaults(func=cmd_qos)
+
+    p_notif = sub.add_parser("notifications", help="Inspect or toggle Google Wifi push notification preferences")
+    p_notif.add_argument("--new-device", choices=["on", "off"], default=None)
+    p_notif.add_argument("--guest-new-device", choices=["on", "off"], default=None)
+    p_notif.add_argument("--psk-mismatch", choices=["on", "off"], default=None)
+    p_notif.add_argument("--offline", choices=["on", "off"], default=None)
+    p_notif.add_argument("--json", action="store_true", help="Output JSON")
+    p_notif.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
+    p_notif.set_defaults(func=cmd_notifications)
 
     return parser
 

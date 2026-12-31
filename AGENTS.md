@@ -110,6 +110,10 @@ Follow this sequence whenever modifying a live network:
 | Historical mesh speed results | `gwifi mesh-results` | gRPC `InsightsService/GetMeshSpeedTestResults` | Read-only |
 | PPN (VPN) status & exclusions | `gwifi ppn status` / `exclude\|include --stations ...` | gRPC `GetPpn` / `UpdatePpnStationExclusionRules` | Read / write |
 | Recurring pause schedules | `gwifi schedule create\|update\|delete ...` | gRPC `FamilyHubService/{Create,Update,Delete}BlockingSchedule` | Write |
+| Read Home Graph preferences | `gwifi prefs get [qos\|labs\|channel\|notifications\|isp-access\|afc\|all] [--json]` | gRPC `UsersService/GetUserPreferences` (`homegraph` scope) | Read-only; uses `hgsStructureId` from `/v2/groups` |
+| Set Home Graph preference | `gwifi prefs set --selector <s\|id> --category <c\|id> --on\|--off [--dry-run]` | gRPC `UsersService/SetUserPreferences` (`homegraph` scope) | Preserves exact `bcli` bytes from live read |
+| Preferred Activities QoS | `gwifi qos [--video-conferencing on\|off] [--gaming on\|off] [--voip on\|off] [--dry-run]` | gRPC `UsersService/{Get,Set}UserPreferences` (selector `82`) | Write with `--dry-run` preview |
+| Wi-Fi push notifications | `gwifi notifications [--new-device on\|off] [--guest-new-device on\|off] [--psk-mismatch on\|off] [--offline on\|off] [--dry-run]` | gRPC `UsersService/{Get,Set}UserPreferences` (selector `99`) | Write with `--dry-run` preview |
 | Home Graph / Matter trait command | `gwifi mesh-command --structure <id> --target-path <p> --command-type <t>` | gRPC `MeshInteractionService/SendCommands` (`homegraph` scope) | Generic trait command runner |
 | Pause / unpause a device | `gwifi pause <station_id> --on\|--off [--dry-run]` | REST `PUT .../stationBlocking` | Write |
 | Prioritize a device | `gwifi prioritize [<station_id>] [--hours 1..6] [--grpc] [--clear] [--wait] [--dry-run]` | REST `PUT/DELETE` or gRPC `{Update,Delete}PrioritizedStation` | Write |

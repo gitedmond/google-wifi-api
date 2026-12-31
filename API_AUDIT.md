@@ -106,6 +106,6 @@ Extracted from **Google Home `4.42.29.2`** (`com.google.android.apps.chromecast.
 | **Local Router Status** | Mapped (live-verified) | Local `GET http://<ip>/api/v1/status` or `https://<ip>:8443/api/v1/status` | Read-only JSON (`dns`, `software`, `system`, `wan`) |
 | **Primary Wi-Fi / Guest Wi-Fi / WPA3 / 160 MHz** | Mapped | `UpdatePrimaryWirelessConfig`, `UpdateGuestWirelessConfig`, `UpdateWpa3`, `UpdateSpectrumConfig` | See `schemas/PHASE2_FINDINGS.md` |
 | **Reboot / Operation Poll** | Mapped | `UtilityService/RebootGroup`, `OperationsService/GetOperationState` | `#1 group_id` / `#1 operation_id` |
-| **Preferred Activities (QoS), Wi-Fi Labs, Notifications, Software Channel, AFC** | Documented boundary | `google.internal.home.foyer.v1.UsersService/{Get,Set}UserPreferences` | Structure-level dynamic preference engine (`bcla` `82`/`99`/`84`/`85`/`142`; `bckz` `919`/`920`/`921`) |
+| **Preferred Activities (QoS), Wi-Fi Labs, Notifications, Software Channel, ISP Access, AFC** | Mapped (`homegraph` scope) | `google.internal.home.foyer.v1.UsersService/{Get,Set}UserPreferences` | `gwifi prefs get\|set`, `gwifi qos`, `gwifi notifications` (`bcla` `82`/`84`/`85`/`99`/`115`/`142`; `ToggleState` `1=ON`, `2=OFF`) |
 | **Matter / Nest Wifi Pro traits** | Generic runner | `MeshInteractionService/SendCommands` (`homegraph` scope) | Exposed via `gwifi mesh-command` (`WiFiMeshStatus` cluster `1611070600`) |
 | **OOBE / Factory Reset** | Intentionally omitted | `OobeService`, `DeleteGroup`, `DeleteAccessPoint` | Excluded from CLI writes for safety |

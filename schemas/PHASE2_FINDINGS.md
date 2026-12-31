@@ -205,8 +205,28 @@ Verified directly from `aci.ab`, `aoei.java`, `adbn.java`, `adch.java`, `adci.ja
   - PPPoE (`adci`): `{"type": "pppoe", "username": "<user>", "password": "<pass>"}`
   - Static WAN (`adcj`): `{"type": "static", "ipAddress": "<ip>", "netmask": "<mask>", "gateway": "<gw>"}`
 
-### 2.12 Remaining Architectural Boundaries
+### 2.12 Home Graph Structure Preferences (`UsersService/{Get,Set}UserPreferences` — Mapped & Live-Verified Read/Write)
 
-- **Home Graph Structure Preferences (`google.internal.home.foyer.v1.UsersService/{Get,Set}UserPreferences`)**: `achn.java` / `achk.java` / `bcax.java` drive dynamic UI preference trees including Preferred Activities QoS (`bckz` items `919` Video Conferencing, `920` Gaming, `921` VoIP under `bcla` selector `82`), Wi-Fi Notifications (`99`), Wi-Fi Labs (`84`), Software Channel (`85`), and AFC (`142`). Not wrapped as standalone `gwifi` CLI toggles yet.
+Verified directly from `achn.java`, `achk.java`, `bcax.java`, `bcbx.java`, `bcby.java`, `bcch.java`, `bcci.java`, `bclk.java`, `bcll.java`, `bclm.java`, `bcli.java`, `bcla.java`, `bckz.java`, `b.java:1004`, and live read-only calls against Google Wifi (`BREEZE`):
+
+- **Host / OAuth Scope**: `googlehomefoyer-pa.googleapis.com:443`, `oauth2:https://www.googleapis.com/auth/homegraph` (same `gpsoauth` master token).
+- **Structure ID**: returned directly by `GET /v2/groups` as `groups[i]["hgsStructureId"]`.
+- **`GetUserPreferences` (`bcbx` → `bcby`)**:
+  - Request `bcbx`: `#1 string structure_id`, `#2 repeated enum bcla`, `#3 message bawf(#1 string structure_id)`.
+  - Response `bcby`: `#1 repeated message bclk` (`#1 bcli`, `#2 bclm`, `#3 string title`, `#4 string description`, `#6 repeated bclk children`, `#7 enum control_type`).
+- **`SetUserPreferences` (`bcch` → `bcci`)**:
+  - Request `bcch`: `#1 string structure_id`, `#2 repeated message bcll(#1 message bcli, #2 message bclm)`, `#4 enum bcla`, `#5 message bawf(#1 string structure_id)`.
+  - Response `bcci`: `#1 bclk`, `#2 bclc`.
+- **`bclm` value oneof**: `#1 enum ToggleState` (**`1` = `ON / ENABLED`**, **`2` = `OFF / DISABLED`**, verified via `b.bW` + `achk.java:459` + live `channel` and `notifications` payloads), `#2 int32`, `#3 string`.
+- **Verified `bcla` selectors & `bckz` IDs**:
+  - `82` (`qos` / `WIFI_APPLICATION_PRIORITIZATION_SETTINGS`): `919` Video conferencing (live-verified), `920` Gaming, `921` VoIP.
+  - `84` (`labs` / `WIFI_LABS`): `1011` Safe Filtering Primary, `1012` Safe Filtering Guest (both live-verified).
+  - `85` (`channel` / `WIFI_AP_SOFTWARE_CHANNEL`): `952` Stable, `953` Beta, `954` Dev, `955` Canary (live-verified).
+  - `99` (`notifications` / `WIFI_NOTIFICATION_PREFERENCES`): `701` New device, `702` New device guest, `737` Password mismatches, `941` Lost connection (all live-verified).
+  - `115` (`isp-access` / `WIFI_ISP_ACCESS_PREFERENCES`): `1264` Allow ISP to access your network (live-verified).
+  - `142` (`afc` / `WIFI_AFC_SETTINGS`): `1588` AFC toggle (returns `INTERNAL` on non-6GHz `BREEZE`; supported gracefully).
+
+### 2.13 Remaining Architectural Boundaries
+
 - **Matter / Nest Wifi Pro Traits**: Route through `MeshInteractionService/SendCommands` (`homegraph` scope; already exposed via `gwifi mesh-command`), including `WiFiMeshStatus` cluster `1611070600`.
 - **OOBE / BLE Setup & Destructive Factory Reset** (`DeleteGroup` / `DeleteAccessPoint`): Intentionally excluded from CLI writes for safety.

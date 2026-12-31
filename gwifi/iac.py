@@ -261,14 +261,28 @@ def export_state(
     group_id: str,
     *,
     include_metadata: bool = True,
+    include_prefs: bool = False,
 ) -> dict[str, Any]:
-    """Fetch live group + station data and return normalized declarative state."""
+    """Fetch live group + station data (and optional Home Graph preferences) as declarative state."""
     groups = client.get_groups().get("groups", [])
     target = next((g for g in groups if g.get("id") == group_id), None)
     if not target:
         raise ValueError(f"Group {group_id} not found.")
     stations = client.get_stations(group_id).get("stations", [])
-    return export_group_state(target, stations, include_metadata=include_metadata, group_id=group_id)
+    state = export_group_state(target, stations, include_metadata=include_metadata, group_id=group_id)
+    if include_prefs:
+        sid = str(target.get("hgsStructureId") or "").strip()
+        prefs_out: dict[str, Any] = {}
+        if sid:
+            for sel in ("qos", "labs", "channel", "notifications", "isp-access", "afc"):
+                res = settings.get_user_preferences(client, group_id, sel, structure_id=sid)
+                if res.get("supported", True) and res.get("items"):
+                    prefs_out[sel] = {
+                        (it.get("alias") or str(it["category_id"])): it.get("enabled")
+                        for it in res["items"]
+                    }
+        state["preferences"] = prefs_out
+    return state
 
 
 def dump_yaml(state: dict[str, Any]) -> str:

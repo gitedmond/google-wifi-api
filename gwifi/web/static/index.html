@@ -550,6 +550,22 @@
               </div>
               <pre class="code-box hidden mt-12" id="iac-plan-output"></pre>
             </div>
+
+            <div class="card card-outlined mt-12" id="prefs-card">
+              <div class="card-head">
+                <div class="card-head-title">
+                  <span class="material-symbols-rounded card-head-icon">tune</span>
+                  <div>
+                    <h2 class="title-medium">Home Graph preferences</h2>
+                    <p class="body-small muted">Preferred Activities QoS, Wi-Fi Labs, Software Channel, Notifications, and ISP Access.</p>
+                  </div>
+                </div>
+                <button class="btn btn-tonal btn-sm" onclick="loadHomeGraphPrefs()">Load preferences</button>
+              </div>
+              <div class="stack-sm" id="prefs-list">
+                <div class="body-small muted">Click <strong>Load preferences</strong> to fetch dynamic Home Graph preferences (uses <code>homegraph</code> scope).</div>
+              </div>
+            </div>
           </section>
 
           <!-- 4. Wi-Fi Networks -->

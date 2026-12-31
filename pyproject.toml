@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gwifi"
-version = "1.0.0"
+version = "1.1.0"
 description = "Cross-platform Python CLI, Web UI, Desktop app, MCP server, and REST/gRPC/local client for Google Wifi and Nest Wifi"
 readme = "PYPI_README.md"
 requires-python = ">=3.10"

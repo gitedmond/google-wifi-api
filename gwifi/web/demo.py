@@ -192,3 +192,72 @@ def get_demo_snapshot() -> dict[str, Any]:
         "metrics": copy.deepcopy(DEMO_METRICS),
         "local_status": copy.deepcopy(DEMO_LOCAL_STATUS),
     }
+
+
+def get_demo_preferences(selector: str = "all") -> dict[str, Any]:
+    """Synthetic Home Graph user preferences matching live Foyer shapes."""
+    data: dict[str, Any] = {
+        "qos": {
+            "selector": "qos",
+            "selector_id": 82,
+            "supported": True,
+            "items": [
+                {"category_id": 919, "alias": "video_conferencing", "title": "Video conferencing", "description": "Includes Google Meet, Zoom and more", "control_type": 4, "value_type": "toggle", "enabled": False},
+                {"category_id": 920, "alias": "gaming", "title": "Gaming", "description": "Prioritize gaming traffic", "control_type": 4, "value_type": "toggle", "enabled": False},
+            ],
+            "count": 2,
+        },
+        "labs": {
+            "selector": "labs",
+            "selector_id": 84,
+            "supported": True,
+            "items": [
+                {"category_id": 1011, "alias": "safe_filtering_primary", "title": "Safe Filtering By Default - Primary Network", "description": "Block adult content on primary network devices by default", "control_type": 1, "value_type": "toggle", "enabled": False},
+                {"category_id": 1012, "alias": "safe_filtering_guest", "title": "Safe Filtering By Default - Guest Network", "description": "Block adult content on guest network devices by default", "control_type": 1, "value_type": "toggle", "enabled": False},
+            ],
+            "count": 2,
+        },
+        "channel": {
+            "selector": "channel",
+            "selector_id": 85,
+            "supported": True,
+            "items": [
+                {"category_id": 952, "alias": "channel_stable", "title": "Stable channel", "description": "", "control_type": 18, "value_type": "toggle", "enabled": True},
+                {"category_id": 953, "alias": "channel_beta", "title": "Beta channel", "description": "", "control_type": 18, "value_type": "toggle", "enabled": False},
+                {"category_id": 954, "alias": "channel_dev", "title": "Dev channel", "description": "", "control_type": 18, "value_type": "toggle", "enabled": False},
+                {"category_id": 955, "alias": "channel_canary", "title": "Canary channel", "description": "", "control_type": 18, "value_type": "toggle", "enabled": False},
+            ],
+            "count": 4,
+        },
+        "notifications": {
+            "selector": "notifications",
+            "selector_id": 99,
+            "supported": True,
+            "items": [
+                {"category_id": 701, "alias": "notify_new_device", "title": "New device", "description": "Get notified when a new device joins your main Wi-Fi network", "control_type": 1, "value_type": "toggle", "enabled": False},
+                {"category_id": 702, "alias": "notify_new_device_guest", "title": "New device (guest network)", "description": "Get notified when a new device joins your guest network", "control_type": 1, "value_type": "toggle", "enabled": False},
+                {"category_id": 737, "alias": "notify_psk_mismatch", "title": "Password mismatches", "description": "Receive a notification when a device cannot connect to the network", "control_type": 1, "value_type": "toggle", "enabled": True},
+                {"category_id": 941, "alias": "notify_offline", "title": "Lost connection", "description": "Get notified when your network or a Wi-Fi point is offline", "control_type": 1, "value_type": "toggle", "enabled": True},
+            ],
+            "count": 4,
+        },
+        "isp-access": {
+            "selector": "isp-access",
+            "selector_id": 115,
+            "supported": True,
+            "items": [
+                {"category_id": 1264, "alias": "isp_access", "title": "Allow ISP to access your network", "description": "", "control_type": 1, "value_type": "toggle", "enabled": False},
+            ],
+            "count": 1,
+        },
+        "afc": {
+            "selector": "afc",
+            "selector_id": 142,
+            "supported": False,
+            "items": [],
+            "error": "Not supported on this hardware",
+        },
+    }
+    if selector == "all":
+        return copy.deepcopy(data)
+    return copy.deepcopy(data.get(selector, {"selector": selector, "supported": False, "items": []}))

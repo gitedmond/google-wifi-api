@@ -19,7 +19,9 @@ from .proto_wire import (
     encode_field_mask,
     encode_field_string,
     encode_field_varint,
+    encode_get_user_preferences_request,
     encode_repeated_string,
+    encode_set_user_preferences_request,
     encode_timestamp,
     parse_ap_software_status_response,
     parse_group_ota_status_response,
@@ -31,10 +33,46 @@ from .proto_wire import (
     parse_operation_wrapper,
     parse_ppn_response,
     parse_psks_response,
+    parse_set_user_preferences_response,
     parse_station_historical_usage_response,
     parse_station_set_response,
+    parse_user_preferences_response,
     parse_wifiblaster_results_response,
 )
+
+METHOD_GET_USER_PREFERENCES = "/google.internal.home.foyer.v1.UsersService/GetUserPreferences"
+METHOD_SET_USER_PREFERENCES = "/google.internal.home.foyer.v1.UsersService/SetUserPreferences"
+
+# Verified bcla enum integers (bcla.java:20-29)
+PREF_SELECTORS: dict[str, int] = {
+    "qos": 82,            # WIFI_APPLICATION_PRIORITIZATION_SETTINGS
+    "labs": 84,           # WIFI_LABS
+    "channel": 85,        # WIFI_AP_SOFTWARE_CHANNEL
+    "notifications": 99,  # WIFI_NOTIFICATION_PREFERENCES
+    "isp-access": 115,    # WIFI_ISP_ACCESS_PREFERENCES
+    "afc": 142,           # WIFI_AFC_SETTINGS
+}
+
+# Verified bckz enum integers (bckz.java:74-79, 362-369, 1445-1457)
+PREF_CATEGORIES: dict[str, tuple[str, int]] = {
+    "video_conferencing": ("qos", 919),
+    "gaming": ("qos", 920),
+    "voip": ("qos", 921),
+    "safe_filtering_primary": ("labs", 1011),
+    "safe_filtering_guest": ("labs", 1012),
+    "channel_stable": ("channel", 952),
+    "channel_beta": ("channel", 953),
+    "channel_dev": ("channel", 954),
+    "channel_canary": ("channel", 955),
+    "notify_new_device": ("notifications", 701),
+    "notify_new_device_guest": ("notifications", 702),
+    "notify_psk_mismatch": ("notifications", 737),
+    "notify_offline": ("notifications", 941),
+    "isp_access": ("isp-access", 1264),
+    "afc": ("afc", 1588),
+}
+
+PREF_CATEGORY_NAMES: dict[int, str] = {cid: name for name, (_, cid) in PREF_CATEGORIES.items()}
 
 METHOD_UPDATE_DNS = "/google.wirelessaccess.accesspoints.v2.NetworkSettingsService/UpdateDns"
 METHOD_CREATE_PORT_FORWARDING = (
@@ -1475,3 +1513,171 @@ def rename_station(
     if isinstance(raw, dict):
         return raw
     return {"ok": True, "raw_hex": raw.hex()}
+
+
+def resolve_pref_selector(selector: str | int) -> tuple[str, int]:
+    """Resolve a selector alias (e.g. 'qos') or integer (e.g. 82) to (name, bcla_id)."""
+    if isinstance(selector, int):
+        for name, sid in PREF_SELECTORS.items():
+            if sid == selector:
+                return name, sid
+        return str(selector), selector
+    text = str(selector).strip().lower().replace("_", "-")
+    if text.isdigit():
+        return resolve_pref_selector(int(text))
+    if text in PREF_SELECTORS:
+        return text, PREF_SELECTORS[text]
+    valid = ", ".join(sorted(PREF_SELECTORS))
+    raise ValueError(f"Unknown preference selector {selector!r}. Choose one of: {valid}, or an integer ID.")
+
+
+def resolve_pref_category(category: str | int, selector: str | int | None = None) -> tuple[str, int, str | None]:
+    """Resolve a category alias or integer to (name, bckz_id, default_selector_name)."""
+    if isinstance(category, int):
+        name = PREF_CATEGORY_NAMES.get(category, str(category))
+        sel = PREF_CATEGORIES[name][0] if name in PREF_CATEGORIES else (resolve_pref_selector(selector)[0] if selector is not None else None)
+        return name, category, sel
+    text = str(category).strip().lower().replace("-", "_")
+    if text.isdigit():
+        return resolve_pref_category(int(text), selector=selector)
+    if text in PREF_CATEGORIES:
+        sel_name, cid = PREF_CATEGORIES[text]
+        return text, cid, sel_name
+    valid = ", ".join(sorted(PREF_CATEGORIES))
+    raise ValueError(f"Unknown preference category {category!r}. Choose one of: {valid}, or an integer ID.")
+
+
+def resolve_structure_id(
+    client: GoogleWifiClient,
+    group_id: str,
+    *,
+    allow_placeholder: bool = False,
+) -> str:
+    """Resolve Home Graph hgsStructureId from GET /v2/groups."""
+    if allow_placeholder and client.dry_run:
+        return "<structure_id>"
+    groups = client.get_groups().get("groups", [])
+    target = next((g for g in groups if g.get("id") == group_id), None)
+    if not target:
+        raise ValueError(f"Group {group_id} not found.")
+    sid = str(target.get("hgsStructureId") or "").strip()
+    if not sid:
+        raise ValueError(f"Group {group_id} did not include hgsStructureId.")
+    return sid
+
+
+def get_user_preferences(
+    client: GoogleWifiClient,
+    group_id: str,
+    selector: str | int,
+    *,
+    structure_id: str | None = None,
+) -> dict[str, Any]:
+    """Fetch a Home Graph preference tree via UsersService/GetUserPreferences (read-only)."""
+    sel_name, sel_id = resolve_pref_selector(selector)
+    sid = structure_id or resolve_structure_id(client, group_id, allow_placeholder=client.dry_run)
+    payload = encode_get_user_preferences_request(sid, sel_id)
+    summary = {"selector": sel_name, "selector_id": sel_id, "structure_id": sid}
+    try:
+        raw = client.grpc_unary(
+            METHOD_GET_USER_PREFERENCES,
+            payload,
+            is_write=False,
+            summary=summary,
+            oauth_scope=HOMEGRAPH_OAUTH_SCOPE,
+        )
+    except Exception as exc:
+        if "INTERNAL" in str(exc).upper():
+            return {
+                "selector": sel_name,
+                "selector_id": sel_id,
+                "supported": False,
+                "error": str(exc),
+                "items": [],
+                "roots": [],
+            }
+        raise
+    if isinstance(raw, dict):
+        return raw
+    parsed = parse_user_preferences_response(raw)
+    for item in parsed["items"]:
+        if item["category_id"] in PREF_CATEGORY_NAMES:
+            item["alias"] = PREF_CATEGORY_NAMES[item["category_id"]]
+    return {
+        "selector": sel_name,
+        "selector_id": sel_id,
+        "supported": True,
+        **parsed,
+    }
+
+
+def set_user_preference(
+    client: GoogleWifiClient,
+    group_id: str,
+    selector: str | int,
+    category: str | int,
+    enabled: bool,
+    *,
+    structure_id: str | None = None,
+    raw_bcli_hex: str | None = None,
+) -> dict[str, Any]:
+    """Toggle a Home Graph user preference via UsersService/SetUserPreferences.
+
+    Preserves exact bcli bytes from GetUserPreferences when running live.
+    """
+    sel_name, sel_id = resolve_pref_selector(selector)
+    cat_name, cat_id, _ = resolve_pref_category(category, selector=sel_name)
+    sid = structure_id or resolve_structure_id(client, group_id, allow_placeholder=client.dry_run)
+
+    bcli_hex = raw_bcli_hex or ""
+    if not client.dry_run and not bcli_hex:
+        current = get_user_preferences(client, group_id, sel_id, structure_id=sid)
+        if not current.get("supported", True):
+            raise ValueError(f"Preference selector '{sel_name}' ({sel_id}) is not supported on this hardware.")
+        match = next((it for it in current.get("items", []) if it["category_id"] == cat_id), None)
+        if not match:
+            avail = ", ".join(f"{it.get('alias') or it['category_id']} ({it['title']})" for it in current.get("items", []))
+            raise ValueError(
+                f"Preference category '{cat_name}' ({cat_id}) was not returned under selector '{sel_name}'. Available: {avail or 'none'}"
+            )
+        bcli_hex = str(match.get("bcli_hex") or "")
+
+    updates = [{"category_id": cat_id, "enabled": bool(enabled), "bcli_hex": bcli_hex}]
+    payload = encode_set_user_preferences_request(sid, sel_id, updates)
+    summary = {
+        "selector": sel_name,
+        "selector_id": sel_id,
+        "category": cat_name,
+        "category_id": cat_id,
+        "enabled": bool(enabled),
+        "structure_id": sid,
+    }
+    raw = client.grpc_unary(
+        METHOD_SET_USER_PREFERENCES,
+        payload,
+        is_write=True,
+        summary=summary,
+        oauth_scope=HOMEGRAPH_OAUTH_SCOPE,
+    )
+    if isinstance(raw, dict):
+        return raw
+    parsed = parse_set_user_preferences_response(raw)
+    for item in parsed["items"]:
+        if item["category_id"] in PREF_CATEGORY_NAMES:
+            item["alias"] = PREF_CATEGORY_NAMES[item["category_id"]]
+    return {"selector": sel_name, "category": cat_name, "enabled": bool(enabled), **parsed}
+
+
+def set_qos_activity(
+    client: GoogleWifiClient,
+    group_id: str,
+    activity: str,
+    enabled: bool,
+    *,
+    structure_id: str | None = None,
+) -> dict[str, Any]:
+    """Toggle a Preferred Activity QoS flag (video_conferencing, gaming, or voip)."""
+    key = activity.strip().lower().replace("-", "_")
+    if key not in ("video_conferencing", "gaming", "voip"):
+        raise ValueError("activity must be one of: video_conferencing, gaming, voip")
+    return set_user_preference(client, group_id, "qos", key, enabled, structure_id=structure_id)

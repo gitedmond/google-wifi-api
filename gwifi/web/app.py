@@ -187,6 +187,13 @@ class ApplyActionRequest(BaseModel):
     wait: bool = False
 
 
+class PrefActionRequest(BaseModel):
+    selector: str | int
+    category: str | int
+    enabled: bool
+    dry_run: bool = True
+
+
 class SafeSearchActionRequest(BaseModel):
     label_ids: list[str]
     enabled: bool
@@ -847,6 +854,29 @@ def create_app(
                     timezone=req.timezone,
                 )
             return settings.delete_blocking_schedule(client, gid, req.policy_id or "")
+
+        return run_safe(_work)
+
+    @app.get("/api/prefs", dependencies=[Depends(require_ui_token)])
+    def api_prefs(selector: str = Query(default="all")) -> dict[str, Any]:
+        if demo:
+            return demo_data.get_demo_preferences(selector)
+
+        def _work() -> dict[str, Any]:
+            client, cfg = make_client(dry_run=False)
+            gid = resolve_gid(client, cfg)
+            if selector == "all":
+                return {sel: settings.get_user_preferences(client, gid, sel) for sel in settings.PREF_SELECTORS}
+            return settings.get_user_preferences(client, gid, selector)
+
+        return run_safe(_work)
+
+    @app.post("/api/actions/prefs", dependencies=[Depends(require_ui_token)])
+    def action_prefs(req: PrefActionRequest) -> dict[str, Any]:
+        def _work() -> dict[str, Any]:
+            client, cfg = make_client(dry_run=req.dry_run)
+            gid = resolve_gid(client, cfg, allow_placeholder=req.dry_run)
+            return settings.set_user_preference(client, gid, req.selector, req.category, req.enabled)
 
         return run_safe(_work)
 

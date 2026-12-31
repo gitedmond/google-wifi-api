@@ -63,10 +63,16 @@
     ],
     "google.wirelessaccess.accesspoints.v2.OperationsService": [
       "GetOperationState"
+    ],
+    "google.internal.home.foyer.v1.UsersService": [
+      "GetUserPreferences",
+      "SetUserPreferences"
     ]
   },
   "required_terms": [
     "googlehomefoyer-pa.googleapis.com",
+    "GetUserPreferences",
+    "SetUserPreferences",
     "UpdateDns",
     "CreatePortForwarding",
     "CreateExposedPort",

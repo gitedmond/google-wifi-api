@@ -84,6 +84,11 @@ gwifi dns-watchdog --primary 192.168.86.53 --fallback 1.1.1.1 1.0.0.1
 gwifi exporter --port 9876                  # Prometheus /metrics exporter
 gwifi watch --webhook <url> --format ntfy   # Webhook alerts for new devices & outages
 gwifi schema-diff old.json new.json         # APK contract regression checker
+
+# v1.1.0: Home Graph user preferences (live-verified read & write)
+gwifi prefs get all                         # QoS, Labs, Channel, Notifications, ISP Access, AFC
+gwifi qos --video-conferencing on --dry-run # Preferred Activities QoS
+gwifi notifications --new-device on --dry-run
 ```
 
 ### 3. Python Library
