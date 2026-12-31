@@ -19,7 +19,7 @@ from .auth import (
     load_config,
     save_config,
 )
-from . import dns_watchdog, doctor, exporter, iac, local, schema_diff, settings, watch
+from . import dns_watchdog, doctor, exporter, iac, local, reservation, schema_diff, settings, watch
 from .client import GoogleWifiClient, redact_sensitive
 
 
@@ -645,6 +645,20 @@ def cmd_static_ip(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_reserve_ip(args: argparse.Namespace) -> int:
+    client, _ = _build_client(args)
+    try:
+        # The saved default group is only the first one that `auth` saw, so it is not used here.
+        result = reservation.reserve_ip(client, args.group, args.station, args.ip, apply=args.apply)
+    except KeyboardInterrupt:
+        if not args.apply:
+            raise
+        print("Interrupted: the reservation may already have been sent. Preview again to check.", file=sys.stderr)
+        return 3
+    _print_json(result)
+    return 3 if result["status"] == "unconfirmed" else 0
+
+
 def cmd_ipv6(args: argparse.Namespace) -> int:
     client, cfg = _build_client(args, dry_run=args.dry_run)
     gid = _resolve_group_id(args, cfg, client, allow_placeholder=args.dry_run)
@@ -1239,6 +1253,16 @@ def build_parser() -> argparse.ArgumentParser:
     p_sip.add_argument("--wait", action="store_true", help="Poll operation until DONE")
     p_sip.add_argument("--dry-run", action="store_true", help="Print gRPC payload without sending")
     p_sip.set_defaults(func=cmd_static_ip)
+
+    p_rip = sub.add_parser(
+        "reserve-ip",
+        help="Preview or create one DHCP reservation without replacing another",
+        allow_abbrev=False,  # a shortened --apply must not send anything
+    )
+    p_rip.add_argument("--station", required=True, help="Exact station ID (see `gwifi devices --json`)")
+    p_rip.add_argument("--ip", help="IPv4 address to reserve (default: the station's current address)")
+    p_rip.add_argument("--apply", action="store_true", help="Request the reservation once, then read it back")
+    p_rip.set_defaults(func=cmd_reserve_ip)
 
     p_v6 = sub.add_parser("ipv6", help="Enable or disable IPv6 (gRPC UpdateIpv6Config)")
     v6_mode = p_v6.add_mutually_exclusive_group(required=True)
