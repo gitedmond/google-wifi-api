@@ -12,7 +12,7 @@ Google Wifi does not offer a desktop app or a writable local router admin page (
 
 - **Project Website & Downloads:** [gitedmond.github.io/google-wifi-api](https://gitedmond.github.io/google-wifi-api/)
 - **Technical Deep Dive:** [Reverse-Engineering Google Wifi's Private gRPC API (Dev.to)](https://dev.to/gitedmond/reverse-engineering-google-wifis-private-grpc-api-to-build-a-cli-desktop-app-hacs-integration--2n33)
-- **Sister Project:** [`apkgrpc`](https://github.com/gitedmond/apkgrpc) — standalone pure-Python Android APK/APKM gRPC & Protobuf Lite reverse-engineering engine generalized from this work.
+- **Sister Projects:** [`apkgrpc`](https://github.com/gitedmond/apkgrpc) (pure-Python Android APK/APKM gRPC & Protobuf Lite reverse-engineering engine) · [`terraform-provider-gwifi`](https://github.com/gitedmond/terraform-provider-gwifi) (pure-Go Terraform & OpenTofu provider for Google Wifi / Nest Wifi)
 
 > **Disclaimer:** `gwifi` is an independent, unofficial open-source project and is not affiliated with, endorsed by, or sponsored by Google LLC.
 
